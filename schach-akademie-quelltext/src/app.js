@@ -614,7 +614,7 @@ function gameScreen(cfg) {
   }
   async function endDialog(text, remote = false, remoteScore = null) {
     over = true; save(); draw(); tick('end');
-    let shakeEnd = false;
+    let shakeEnd = !mp; // gegen Computer / zu zweit: immer; online: nur beim ersten echten Ende (siehe unten)
     if (mp && !rated) {
       rated = true; const gr = gameResult(chess); const opp = human === 'w' ? 'b' : 'w';
       const sc = remote ? remoteScore : gr.over ? (gr.winner ? (gr.winner === human ? 1 : 0) : 0.5) : 0;
@@ -746,16 +746,23 @@ function gameScreen(cfg) {
     document.addEventListener('visibilitychange', wakeGame);
     window.addEventListener('online', wakeGame);
     mpTimer = setInterval(poll, 1000); poll();
-    // Neue Partie (noch kein Zug): Händeschütteln zur Begrüßung – einmal pro Partie und Gerätesitzung.
-    if (!over && !chess.history().length && !shookStart.has(cfg.gameId)) { shookStart.add(cfg.gameId); handshake('Viel Glück!'); }
   }
   if (clock) timer = setInterval(() => {
     const now = Date.now(), dt = now - lastT; lastT = now; if (over || paused) return;
     const t = chess.turn(); clock[t] -= dt;
     if (clock[t] <= 0) { clock[t] = 0; endDialog((t === 'w' ? 'Weiß' : 'Schwarz') + ' hat keine Zeit mehr. ' + (t === 'w' ? 'Schwarz' : 'Weiß') + ' gewinnt.'); } else showClock();
   }, 250);
+  // Händeschütteln zur Begrüßung bei jeder neuen Partie (noch kein Zug) – in allen Modi.
+  // Online nur einmal pro Partie und Gerätesitzung. Die Uhr steht so lange, der Computer zieht erst danach.
+  let greeting = null;
+  if (!over && !gameResult(chess).over && !chess.history().length && !(mp && shookStart.has(cfg.gameId))) {
+    if (mp) shookStart.add(cfg.gameId);
+    paused = true;
+    greeting = handshake('Viel Glück!').then(() => { paused = false; lastT = Date.now(); });
+  }
   if (mp && !over && gameResult(chess).over) endDialog(gameResult(chess).text);
-  else if (over || gameResult(chess).over) { over = true; draw(); } else if (!two && !mp && chess.turn() !== human) botTurn();
+  else if (over || gameResult(chess).over) { over = true; draw(); }
+  else if (!two && !mp && chess.turn() !== human) { if (greeting) greeting.then(() => { if (alive && !over) botTurn(); }); else botTurn(); }
 }
 
 /* ───── Partie-Analyse ───── */
