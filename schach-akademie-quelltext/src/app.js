@@ -218,6 +218,7 @@ function multiplayerLobby() {
 
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Multiplayer</h2><button class="btn mini" data-a="profile">👤</button></header><div class="pad">
     <div class="opt" style="display:flex;justify-content:space-between;align-items:center;"><div><b>Du: ${esc(user.nickname)}</b><p>Elo: ${user.elo}</p></div><button class="btn" data-a="rename" style="margin-left:12px;">✏️ Ändern</button></div>
+    <div class="opt resume" hidden><b>Laufende Partie</b><button class="btn pri wide" data-a="resume" style="margin-top:8px;"></button></div>
     <div class="opt"><b class="pcount">Online</b></div>
     <div class="plist" style="max-height:300px;overflow-y:auto;border:1px solid #444;border-radius:4px;padding:8px;"><i>⏳ Lade Spieler …</i></div>
     <div class="opt cbox" style="display:none;margin-top:16px;"><b>Herausforderungen</b><div class="clist"></div></div>
@@ -248,8 +249,29 @@ function multiplayerLobby() {
       </div>`).join('');
   }
 
+  // Gemerkte laufende Partie (nur dieses Gerät) einmal prüfen und als „Fortsetzen“ anbieten.
+  async function checkResume() {
+    const saved = store.get('mpGame', null);
+    if (!saved) return;
+    const r = await apiGetGameState(saved.gameId);
+    if (!alive) return;
+    if (r.error === 'Partie nicht gefunden' || (r.game && r.game.result && store.get('mpRated', {})[saved.gameId])) { store.del('mpGame'); return; }
+    if (!r.game) return;
+    const box = $('.resume', el); box.hidden = false;
+    $('[data-a=resume]', box).textContent = (r.game.result ? 'Ergebnis ansehen' : 'Fortsetzen') + ' · gegen ' + saved.opponent;
+  }
+  async function resume() {
+    const saved = store.get('mpGame', null);
+    if (!saved || entering) return;
+    entering = true;
+    const r = await apiGetGameState(saved.gameId);
+    if (!alive) return;
+    if (r.error) { entering = false; toast('⚠️ ' + r.error); return; }
+    gameScreen({ mode: 'multiplayer', gameId: saved.gameId, human: saved.human, opponent: saved.opponent, moves: r.game.moves });
+  }
+
   async function refresh() {
-    if (!alive || entering || polling) return;
+    if (!alive || entering || polling || document.hidden) return;
     polling = true;
     const st = await apiLobbyState();
     polling = false;
@@ -269,6 +291,7 @@ function multiplayerLobby() {
     if (b.classList.contains('back') || a === 'back') return home();
     if (a === 'profile') return showProfile();
     if (a === 'rename') return changeNickname();
+    if (a === 'resume') return resume();
     if (a === 'challenge') {
       b.disabled = true;
       const r = await apiSendChallenge(b.dataset.pid, b.dataset.pname);
@@ -288,6 +311,7 @@ function multiplayerLobby() {
   };
 
   show(el, { cleanup: () => { alive = false; clearInterval(timer); } });
+  checkResume();
   refresh();
   timer = setInterval(refresh, 2000);
 }
@@ -490,7 +514,11 @@ function gameScreen(cfg) {
       rated = true; const gr = gameResult(chess); const opp = human === 'w' ? 'b' : 'w';
       const sc = remote ? remoteScore : gr.over ? (gr.winner ? (gr.winner === human ? 1 : 0) : 0.5) : 0;
       if (!remote) apiEndGame(cfg.gameId, { winner: sc === 1 ? human : sc === 0 ? opp : 'draw', reason: gr.over ? 'game' : 'resign' });
-      if (chess.history().length >= 2 && sc != null) {
+      // Elo pro Partie nur einmal werten – auch wenn die beendete Partie nach Neuladen erneut geöffnet wird.
+      const ratedGames = store.get('mpRated', {}), already = !!ratedGames[cfg.gameId];
+      ratedGames[cfg.gameId] = Date.now(); store.set('mpRated', ratedGames);
+      if (store.get('mpGame', null)?.gameId === cfg.gameId) store.del('mpGame');
+      if (!already && chess.history().length >= 2 && sc != null) {
         const nw = await apiUpdateElo(oppElo, sc);
         if (nw) { text += ` Deine Elo: ${nw}.`; store.set('multiplayerUser', { ...mpUser(), elo: nw }); }
       }
@@ -506,9 +534,11 @@ function gameScreen(cfg) {
     if (v === 'new') { if (mp) multiplayerLobby(); else playSetup({ mode: cfg.mode, level: cfg.level }); } else if (v === 'home') home(); else if (v === 'ana') analysisScreen({ fen: cfg.fen, moves: hist(), human, mode: cfg.mode });
   }
   async function finish() { const r = gameResult(chess); if (!r.over) return false; await endDialog(r.text); return true; }
-  async function applyMove(mv) {
+  async function applyMove(mv, withAnimation = true) {
     const fenBefore = chess.fen(), mover = mv.color; busy = true; paused = true; hint = []; draw();
-    await animate(wrap, chess, mv, orient);
+    // Im Hintergrund (Tab/App nicht sichtbar) läuft keine Animation weiter – dann ohne Hand ziehen, sonst hängt die Partie.
+    if (withAnimation && !document.hidden) await animate(wrap, chess, mv, orient);
+    if (!alive) return;
     chess.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
     if (mp && mv.color === human) apiSendMove(cfg.gameId, chess.history().length - 1, mv.from + mv.to + (mv.promotion || ''));
     if (clock && tc.inc) clock[mv.color] += tc.inc * 1000;
@@ -548,13 +578,7 @@ function gameScreen(cfg) {
   el.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('back')) {
-      if (mp && !over && chess.history().length) {
-        const v = await modal('<h3>Partie verlassen?</h3><p>Das zählt als Aufgabe.</p>', [['Bleiben', 0], ['Verlassen', 1, 'pri']]);
-        if (!v) return;
-        apiEndGame(cfg.gameId, { winner: human === 'w' ? 'b' : 'w', reason: 'resign' });
-        if (chess.history().length >= 2) apiUpdateElo(oppElo, 0);
-        return multiplayerLobby();
-      }
+      if (mp && !over) toast('Die Partie läuft weiter. In der Lobby kannst du sie fortsetzen.', 3500);
       save(); return mp ? multiplayerLobby() : home();
     }
     if (b.classList.contains('tutor') && mp) return toast('Im Online-Spiel nicht verfügbar');
@@ -580,11 +604,14 @@ function gameScreen(cfg) {
   };
   $('[data-a=coach]', el).classList.toggle('on', settings.coach);
   if (mp) ['undo', 'hint', 'coach'].forEach((k) => { $(`[data-a=${k}]`, el).style.display = 'none'; });
-  show(el, { resize: () => fitBoard(330), cleanup: () => { alive = false; clearInterval(timer); clearInterval(mpTimer); } });
+  const wakeGame = () => { if (!document.hidden) poll(); };
+  show(el, { resize: () => fitBoard(330), cleanup: () => {
+    alive = false; clearInterval(timer); clearInterval(mpTimer);
+    if (mp) { document.removeEventListener('visibilitychange', wakeGame); window.removeEventListener('online', wakeGame); }
+  } });
   draw();
-  if (mp) {
-    const poll = async () => {
-      if (!alive || over || busy || mpBusy) return;
+  async function poll() {
+      if (!alive || over || busy || mpBusy || document.hidden) return;
       mpBusy = true;
       try {
         const r = await apiGetGameState(cfg.gameId);
@@ -603,7 +630,12 @@ function gameScreen(cfg) {
           endDialog(w === 'draw' ? 'Remis.' : w === human ? (g.result.reason === 'resign' ? cfg.opponent + ' hat aufgegeben. Du gewinnst.' : 'Du hast gewonnen.') : 'Du hast verloren.', true, sc);
         }
       } finally { mpBusy = false; }
-    };
+  }
+  if (mp) {
+    // Laufende Partie merken, damit sie nach Neuladen oder Verbindungsabbruch in der Lobby fortgesetzt werden kann.
+    if (!over) store.set('mpGame', { gameId: cfg.gameId, human, opponent: cfg.opponent });
+    document.addEventListener('visibilitychange', wakeGame);
+    window.addEventListener('online', wakeGame);
     mpTimer = setInterval(poll, 1000); poll();
   }
   if (clock) timer = setInterval(() => {
@@ -611,7 +643,8 @@ function gameScreen(cfg) {
     const t = chess.turn(); clock[t] -= dt;
     if (clock[t] <= 0) { clock[t] = 0; endDialog((t === 'w' ? 'Weiß' : 'Schwarz') + ' hat keine Zeit mehr. ' + (t === 'w' ? 'Schwarz' : 'Weiß') + ' gewinnt.'); } else showClock();
   }, 250);
-  if (over || gameResult(chess).over) { over = true; draw(); } else if (!two && !mp && chess.turn() !== human) botTurn();
+  if (mp && !over && gameResult(chess).over) endDialog(gameResult(chess).text);
+  else if (over || gameResult(chess).over) { over = true; draw(); } else if (!two && !mp && chess.turn() !== human) botTurn();
 }
 
 /* ───── Partie-Analyse ───── */
