@@ -137,3 +137,12 @@ header span{background:none}
 .mpban .mpbtn{display:flex;gap:8px;flex-wrap:wrap}.mpban .btn{flex:1;min-width:80px}
 @keyframes mpban{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
 .mpban .btn:not(.pri){background:#fff;color:#2b2a33;border-color:#fff}
+
+/* Händeschütteln bei Online-Partien */
+.shake{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(20,20,28,.55);cursor:pointer;animation:shk-fade 2.3s ease forwards}
+.shake .hand{font-size:min(38vw,190px);line-height:1;animation:shk-in .35s ease-out,shk-shake .5s ease-in-out .35s 3}
+.shake .txt{color:#fff;font-size:1.7em;font-weight:600;margin-top:14px;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+@keyframes shk-in{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes shk-shake{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-16px) rotate(-7deg)}75%{transform:translateY(16px) rotate(7deg)}}
+@keyframes shk-fade{0%,85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.shake .hand{animation:none}}

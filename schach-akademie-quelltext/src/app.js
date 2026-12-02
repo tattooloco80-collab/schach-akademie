@@ -554,6 +554,22 @@ function coachText(mv, loss, isBest, bestSan, ply) {
 
 /* ───── Spielbildschirm ───── */
 const fmtClock = (ms) => { const t = Math.ceil(Math.max(0, ms) / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+/* Händeschütteln zu Beginn und am Ende einer Online-Partie (nur Anzeige, keine Daten).
+   Etwa 2 Sekunden, Antippen schließt sofort. */
+const shookStart = new Set();
+function handshake(text) {
+  return new Promise((done) => {
+    const o = h(`<div class="shake" role="status"><div class="hand">🤝</div><div class="txt">${esc(text)}</div></div>`);
+    let closed = false;
+    const close = () => { if (closed) return; closed = true; o.remove(); done(); };
+    o.onclick = close;
+    document.body.appendChild(o);
+    if (settings.sound) [350, 850, 1350].forEach((t) => setTimeout(() => { if (!closed) tick('move'); }, t));
+    try { if (navigator.vibrate) navigator.vibrate([60, 440, 60, 440, 60]); } catch (e) {}
+    setTimeout(close, 2300);
+  });
+}
+
 function gameScreen(cfg) {
   const startFen = cfg.fen || START; const chess = new Chess(startFen);
   for (const u of cfg.moves || []) chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
@@ -593,12 +609,14 @@ function gameScreen(cfg) {
   }
   async function endDialog(text, remote = false, remoteScore = null) {
     over = true; save(); draw(); tick('end');
+    let shakeEnd = false;
     if (mp && !rated) {
       rated = true; const gr = gameResult(chess); const opp = human === 'w' ? 'b' : 'w';
       const sc = remote ? remoteScore : gr.over ? (gr.winner ? (gr.winner === human ? 1 : 0) : 0.5) : 0;
       if (!remote) apiEndGame(cfg.gameId, { winner: sc === 1 ? human : sc === 0 ? opp : 'draw', reason: gr.over ? 'game' : 'resign' });
       // Elo pro Partie nur einmal werten – auch wenn die beendete Partie nach Neuladen erneut geöffnet wird.
       const ratedGames = store.get('mpRated', {}), already = !!ratedGames[cfg.gameId];
+      shakeEnd = !already; // Händeschütteln nur beim echten Ende, nicht beim erneuten Ansehen
       ratedGames[cfg.gameId] = Date.now(); store.set('mpRated', ratedGames);
       if (store.get('mpGame', null)?.gameId === cfg.gameId) store.del('mpGame');
       if (!already && chess.history().length >= 2 && sc != null) {
@@ -612,6 +630,7 @@ function gameScreen(cfg) {
       if (helped) text += ' Hilfen (Zurück/Tipp) genutzt: nicht für deine Spielstärke gewertet.';
       else if (sc != null) { const old = myElo(), nw = (rate(BOT[cfg.level].elo, sc), myElo()); text += ` Deine geschätzte Spielstärke: ${nw} (${nw >= old ? '+' : ''}${nw - old}).`; }
     }
+    if (shakeEnd && alive) await handshake('Gut gespielt!');
     const can = chess.history().length >= 2;
     const v = await modal(`<h3>Partie beendet</h3><p>${esc(text)}</p>`, [['Neue Partie', 'new', 'pri'], ...(can ? [['📊 Analyse', 'ana']] : []), ['Brett ansehen', 'stay'], ['Startseite', 'home']]);
     if (v === 'new') { if (mp) multiplayerLobby(); else playSetup({ mode: cfg.mode, level: cfg.level }); } else if (v === 'home') home(); else if (v === 'ana') analysisScreen({ fen: cfg.fen, moves: hist(), human, mode: cfg.mode });
@@ -721,6 +740,8 @@ function gameScreen(cfg) {
     document.addEventListener('visibilitychange', wakeGame);
     window.addEventListener('online', wakeGame);
     mpTimer = setInterval(poll, 1000); poll();
+    // Neue Partie (noch kein Zug): Händeschütteln zur Begrüßung – einmal pro Partie und Gerätesitzung.
+    if (!over && !chess.history().length && !shookStart.has(cfg.gameId)) { shookStart.add(cfg.gameId); handshake('Viel Glück!'); }
   }
   if (clock) timer = setInterval(() => {
     const now = Date.now(), dt = now - lastT; lastT = now; if (over || paused) return;
