@@ -4,13 +4,13 @@
 // Kein eigener Server nötig.
 
 const FIREBASE = {
-  apiKey: 'AIzaSyDGBhPYZ4Srho30_L6-Q12-udgGTGutUQ', // öffentlicher Web-Schlüssel, kein Geheimnis
-  db: 'https://schach-akademie-default-rtdb.firebaseio.com',
-  ns: 'schach-akademie-default-rtdb',
+  apiKey: 'AIzaSyAPdq_sCrYLas-Blr0e6wqCWryNtuoGQmM', // öffentlicher Web-Schlüssel, kein Geheimnis
+  db: 'https://schach-akademie-familie-default-rtdb.europe-west1.firebasedatabase.app',
+  ns: 'schach-akademie-familie-default-rtdb',
 };
 const ONLINE_MS = 90000;
 const CHALLENGE_MS = 10 * 60000;
-const AUTH_KEY = 'sa_mpAuth';
+const AUTH_KEY = 'sa_mpAuth:' + FIREBASE.ns;
 
 // Nur für lokale Tests: Firebase-Emulator statt Live-Datenbank.
 // Aktiv ausschließlich auf localhost/127.0.0.1 und nur, wenn localStorage 'schachEmulator' = 'an' gesetzt ist.

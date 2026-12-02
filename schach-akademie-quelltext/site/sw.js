@@ -2,7 +2,7 @@
 // Startseite: zuerst aus dem Netz (immer aktuell), ohne Netz aus dem Speicher. Icons: aus dem Speicher.
 // Firebase-Anfragen laufen an anderen Server und werden nicht angefasst.
 const prefix = 'schach-akademie-';
-const cacheName = prefix + '38333369a8460995';
+const cacheName = prefix + 'd1ea9011aa2193b5';
 const scope = new URL(self.registration.scope);
 const url = (path) => new URL(path, scope).href;
 const shell = url('index.html');
