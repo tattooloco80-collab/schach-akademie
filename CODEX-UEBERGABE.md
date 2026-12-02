@@ -84,3 +84,28 @@ Danach optional:
 - Regeln und Client prüfen, vor allem Abschnitt 2 und 5.
 - Für Ben zusammenfassen, ob der Stand so hochgeladen werden soll.
 - Nach Bens Schritten 1–5 kann Claude einen kurzen Live-Test mit den echten Konten machen. Die Passwörter gibt Ben dafür selbst ein, Claude tippt sie nicht.
+
+## 7. Nachtrag 02.12.2026, abends: Benachrichtigung bei Herausforderungen
+
+Bens Frage (bei Codex wegen Nutzungslimit offen geblieben): „Bekommen wir Benachrichtigungen, wenn wir herausgefordert werden?“ Umgesetzt, kostenlos, ohne Server, ohne Änderung an `database.rules.json`.
+
+- **App offen, beliebige Seite:**
+  - Ein Hintergrund-Wächter (`watchFamily` in `app.js`) fragt alle 10 s nach.
+  - Er hält dabei `lastSeen` aktuell. Damit ist man herausforderbar, auch wenn man nicht in der Lobby ist.
+  - Bei einer neuen Herausforderung erscheinen ein Banner (Annehmen / Ablehnen / Später), ein Ton und eine Vibration.
+  - Wer herausgefordert hat, sieht „… hat angenommen“ → Zur Partie.
+  - In Lobby und Online-Partie ruht der Wächter.
+- **App im Hintergrund:**
+  - Abfrage höchstens alle 30 s, dazu eine Systembenachrichtigung über `registration.showNotification`.
+  - Das braucht die Erlaubnis über den neuen Knopf „🔔 Erlauben“ in der Lobby; auf iOS nur als Home-Bildschirm-App ab 16.4.
+  - Ein Tippen auf die Benachrichtigung holt die App nach vorn (`notificationclick` in `sw.template.js`).
+- **App geschlossen:** keine Benachrichtigung. Echte Push-Nachrichten bräuchten einen Absender-Server, z. B. Cloud Functions mit Blaze-Tarif. Das wurde bewusst nicht umgesetzt.
+- **Test im Emulator** mit den Konten `ben` und `carina` (Spielername-Anmeldung):
+  - Ben auf der Startseite → Carina sieht ihn online und fordert heraus → Banner bei Ben nach wenigen Sekunden → Annehmen → beide in der Partie.
+  - Umgekehrt: Ben fordert heraus und verlässt die Lobby → Carina nimmt über das Banner an → Ben bekommt „hat angenommen“ → Zur Partie, Weiß am Zug.
+  - `rules.emulator.mjs` 52/52, `validate` 83/0, `perft` ok.
+- **Nicht getestet:**
+  - Systembenachrichtigung (im Testbrowser war die Berechtigung gesperrt)
+  - echte Handys
+- **Hinweis:** Beim Test wurde einmal versehentlich eine Anmeldung mit dem Testnamen `carina` gegen das Live-Auth-Projekt geschickt, bevor der Emulatormodus aktiv war. Das Ergebnis war „Spielername oder Passwort falsch“; es wurde nichts geschrieben.
+- **Commits:** `master` lokal, nicht gepusht.

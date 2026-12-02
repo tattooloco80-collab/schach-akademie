@@ -151,6 +151,77 @@ async function openTutor(getCtx, intro = 'Frag mich etwas zur Stellung oder zur 
 // Nur freigegebene Konten (allowed/<uid> in der Datenbank) kommen in die Lobby.
 const mpUser = () => store.get('multiplayerUser', null);
 
+/* ───── Benachrichtigung bei Herausforderungen ─────
+   Kostenlos und ohne Server: Solange die App offen ist (egal auf welcher Seite), fragt sie alle 10 s nach,
+   im Hintergrund höchstens alle 30 s. Ist die App ganz geschlossen, kann ohne Server keine Nachricht ankommen.
+   In Lobby und Online-Partie ruht der Wächter, weil diese Seiten selbst abfragen. */
+let mpScreen = false, banner = null, watchBusy = false, lastWatch = 0;
+const alerted = new Set();
+const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
+
+function ring() {
+  if (settings.sound) { tick('end'); setTimeout(() => tick('end'), 260); }
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+}
+async function systemNotify(body, tag) {
+  try {
+    if (!canNotify() || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    const opts = { body, tag, icon: 'icon-192.png', badge: 'icon-192.png', renotify: true };
+    if (reg) await reg.showNotification('♟ Schach-Akademie', opts); else new Notification('♟ Schach-Akademie', opts);
+  } catch (e) {}
+}
+// Meldet ein Ereignis genau einmal: Ton, Vibration und – wenn die App im Hintergrund ist – Systemmeldung.
+function alertOnce(key, text) {
+  if (alerted.has(key)) return false;
+  alerted.add(key); ring();
+  if (document.hidden) systemNotify(text, key);
+  return true;
+}
+function closeBanner() { if (banner) banner.remove(); banner = null; }
+function showBanner(html, actions) {
+  closeBanner();
+  banner = h(`<div class="mpban" role="alert"><div>${html}</div><div class="mpbtn"></div></div>`);
+  for (const [label, fn, cls] of actions) {
+    const b = h(`<button class="btn ${cls || ''}">${esc(label)}</button>`);
+    b.onclick = () => { closeBanner(); if (fn) fn(); };
+    $('.mpbtn', banner).appendChild(b);
+  }
+  document.body.appendChild(banner);
+}
+async function watchFamily() {
+  if (mpScreen || watchBusy || !hasSession()) return;
+  const now = Date.now();
+  if (document.hidden && now - lastWatch < 30000) return;
+  watchBusy = true; lastWatch = now;
+  try {
+    if (!getCurrentUser()) { const r = await apiResume(); if (!r.user) return; }
+    const st = await apiLobbyState();
+    if (st.error || mpScreen) return;
+    const c = st.challenges.find((x) => !alerted.has(x.id));
+    if (c && alertOnce(c.id, c.fromNickname + ' fordert dich zu einer Partie heraus.')) {
+      showBanner(`<b>♟ ${esc(c.fromNickname)}</b> fordert dich heraus!`, [
+        ['Annehmen', async () => {
+          toast('⏳ Starte Partie …', 1500);
+          const r = await apiAcceptChallenge(c.id);
+          if (r.error) return toast('❌ ' + r.error);
+          gameScreen({ mode: 'multiplayer', gameId: r.gameId, human: 'b', opponent: r.opponent });
+        }, 'pri'],
+        ['Ablehnen', () => apiDeclineChallenge(c.id)],
+        ['Später', null],
+      ]);
+    } else if (st.started && alertOnce('s' + st.started.id, st.started.opponent + ' hat deine Herausforderung angenommen.')) {
+      const s = st.started;
+      showBanner(`<b>✅ ${esc(s.opponent)}</b> hat angenommen – die Partie wartet.`, [
+        ['Zur Partie', async () => { await apiMarkSeen(s.id); gameScreen({ mode: 'multiplayer', gameId: s.gameId, human: 'w', opponent: s.opponent }); }, 'pri'],
+        ['Später', null],
+      ]);
+    }
+  } catch (e) { /* nächster Versuch beim nächsten Takt */ } finally { watchBusy = false; }
+}
+setInterval(watchFamily, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastWatch = 0; watchFamily(); } });
+
 async function setupMultiplayer() {
   if (hasSession()) {
     toast('⏳ Verbinde …', 1500);
@@ -201,6 +272,7 @@ function multiplayerLobby() {
 
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Multiplayer</h2><button class="btn mini" data-a="profile">👤</button></header><div class="pad">
     <div class="opt" style="display:flex;justify-content:space-between;align-items:center;"><div><b>Du: ${esc(user.nickname)}</b><p>Elo: ${user.elo}</p></div><button class="btn" data-a="rename" style="margin-left:12px;">✏️ Ändern</button></div>
+    <div class="opt notify" hidden><b>🔔 Benachrichtigungen</b><p style="margin:4px 0 8px;">Meldung, wenn dich jemand herausfordert, während die App im Hintergrund offen ist.</p><button class="btn wide" data-a="notify">Erlauben</button></div>
     <div class="opt resume" hidden><b>Laufende Partie</b><button class="btn pri wide" data-a="resume" style="margin-top:8px;"></button></div>
     <div class="opt"><b class="pcount">Online</b></div>
     <div class="plist" style="max-height:300px;overflow-y:auto;border:1px solid #444;border-radius:4px;padding:8px;"><i>⏳ Lade Spieler …</i></div>
@@ -253,13 +325,17 @@ function multiplayerLobby() {
     gameScreen({ mode: 'multiplayer', gameId: saved.gameId, human: saved.human, opponent: saved.opponent, moves: r.game.moves });
   }
 
+  let lastHidden = 0;
   async function refresh() {
-    if (!alive || entering || polling || document.hidden) return;
+    if (!alive || entering || polling) return;
+    if (document.hidden) { if (Date.now() - lastHidden < 30000) return; lastHidden = Date.now(); }
     polling = true;
     const st = await apiLobbyState();
     polling = false;
     if (!alive || entering) return;
     if (st.status === 401 || st.status === 403) { alive = false; clearInterval(timer); return multiplayerLogin(st.error); }
+    if (!st.error) for (const c of st.challenges) alertOnce(c.id, c.fromNickname + ' fordert dich zu einer Partie heraus.');
+    if (st.started && document.hidden) { alertOnce('s' + st.started.id, st.started.opponent + ' hat deine Herausforderung angenommen.'); draw(st); return; }
     if (st.started) {
       entering = true;
       await apiMarkSeen(st.started.id);
@@ -276,6 +352,11 @@ function multiplayerLobby() {
     if (a === 'profile') return showProfile();
     if (a === 'rename') return changeNickname();
     if (a === 'resume') return resume();
+    if (a === 'notify') {
+      const p = await Notification.requestPermission().catch(() => 'denied');
+      $('.notify', el).hidden = true;
+      return toast(p === 'granted' ? '🔔 Benachrichtigungen sind an' : 'Ohne Erlaubnis gibt es nur Ton und Vibration, solange die App offen ist', 3500);
+    }
     if (a === 'challenge') {
       b.disabled = true;
       const r = await apiSendChallenge(b.dataset.pid, b.dataset.pname);
@@ -294,7 +375,9 @@ function multiplayerLobby() {
     }
   };
 
-  show(el, { cleanup: () => { alive = false; clearInterval(timer); } });
+  show(el, { cleanup: () => { alive = false; mpScreen = false; clearInterval(timer); } });
+  mpScreen = true; closeBanner();
+  if (canNotify() && Notification.permission === 'default') $('.notify', el).hidden = false;
   checkResume();
   refresh();
   timer = setInterval(refresh, 2000);
@@ -592,8 +675,9 @@ function gameScreen(cfg) {
   const wakeGame = () => { if (!document.hidden) poll(); };
   show(el, { resize: () => fitBoard(330), cleanup: () => {
     alive = false; clearInterval(timer); clearInterval(mpTimer);
-    if (mp) { document.removeEventListener('visibilitychange', wakeGame); window.removeEventListener('online', wakeGame); }
+    if (mp) { mpScreen = false; document.removeEventListener('visibilitychange', wakeGame); window.removeEventListener('online', wakeGame); }
   } });
+  if (mp) { mpScreen = true; closeBanner(); }
   draw();
   async function poll() {
       if (!alive || over || busy || mpBusy || document.hidden) return;
