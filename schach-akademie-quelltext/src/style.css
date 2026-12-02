@@ -146,3 +146,5 @@ header span{background:none}
 @keyframes shk-shake{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-16px) rotate(-7deg)}75%{transform:translateY(16px) rotate(7deg)}}
 @keyframes shk-fade{0%,85%{opacity:1}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.shake .hand{animation:none}}
+/* Spielbrett mit Ablage für geschlagene Figuren über und unter dem Brett */
+.bwrap.tall{height:var(--bh,var(--bs))}

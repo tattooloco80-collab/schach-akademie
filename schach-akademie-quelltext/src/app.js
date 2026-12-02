@@ -68,10 +68,15 @@ function show(el, opts = {}) {
   app.replaceChildren(el); window.scrollTo(0, 0); if (onResize) onResize();
 }
 window.addEventListener('resize', () => { if (onResize) onResize(); if (b3 && b3.ok) b3.resize(); });
-function fitBoard(extra, ratio = 0.7) {
+function fitBoard(extra, ratio = 0.7, tall = 1) {
+  // tall > 1: Die Brettfläche darf höher als breit werden (Ablage für geschlagene Figuren über/unter dem Brett),
+  // aber nur so weit die Höhe reicht – sonst bleibt sie quadratisch wie bisher.
   const W = innerWidth, H = innerHeight, wide = W / H > 1.25;
-  const avail = wide ? Math.min(H - 120, W * 0.56) : Math.min(W - 12, Math.max(H - extra, H * ratio * 0.6));
-  app.style.setProperty('--bs', Math.max(240, Math.min(avail, 780)) + 'px'); app.classList.toggle('wide', wide);
+  const hb = wide ? H - 120 : Math.max(H - extra, H * ratio * 0.6);
+  const avail = wide ? Math.min(hb, W * 0.56) : Math.min(W - 12, hb);
+  const bs = Math.max(240, Math.min(avail, 780));
+  app.style.setProperty('--bh', Math.max(bs, Math.min(bs * tall, hb)) + 'px');
+  app.style.setProperty('--bs', bs + 'px'); app.classList.toggle('wide', wide);
 }
 function toast(msg, ms = 2600) {
   const t = h(`<div class="toast">${esc(msg)}</div>`); document.body.appendChild(t); setTimeout(() => t.classList.add('out'), ms); setTimeout(() => t.remove(), ms + 400);
@@ -707,7 +712,8 @@ function gameScreen(cfg) {
   $('[data-a=coach]', el).classList.toggle('on', settings.coach);
   if (mp) ['undo', 'hint', 'coach'].forEach((k) => { $(`[data-a=${k}]`, el).style.display = 'none'; });
   const wakeGame = () => { if (!document.hidden) poll(); };
-  show(el, { resize: () => fitBoard(330), cleanup: () => {
+  const tall = has3d() && !cfg.fen; if (tall) wrap.classList.add('tall');
+  show(el, { resize: () => fitBoard(330, 0.7, tall ? 1.135 : 1), cleanup: () => {
     alive = false; clearInterval(timer); clearInterval(mpTimer);
     if (mp) { mpScreen = false; document.removeEventListener('visibilitychange', wakeGame); window.removeEventListener('online', wakeGame); }
   } });

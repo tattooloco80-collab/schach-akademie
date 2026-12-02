@@ -91,13 +91,15 @@ export class Board3D {
   resize() {
     if (!this.ok || !this.container) return;
     const w = this.container.clientWidth || 300, h = this.container.clientHeight || 300;
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h;
+    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this._rebase(); this._applyCam(); this.renderer.render(this.scene, this.camera);
   }
   _rebase() {
     if (!this.container) return;
-    const w = this.container.clientWidth || 300, h = this.container.clientHeight || 300, br = this.showTray ? 15.3 : 13.7;
-    this.base.r = w / h < 1 ? br / Math.min(1, (w / h) * 1.05) : br; if (this.cam) this.cam.r = this.base.r;
+    // Kamera so nah wie möglich: Brett mit Rahmen füllt die Breite; geschlagene Figuren liegen über/unter dem Brett.
+    const w = this.container.clientWidth || 300, h = this.container.clientHeight || 300, t = Math.tan(Math.PI / 10);
+    const hw = 4.45, hh = this.showTray ? 5.05 : 4.45;
+    this.base.r = Math.max(hh / t, hw / (t * (w / h))); if (this.cam) this.cam.r = this.base.r;
   }
   setView(v) {
     this.view = v; this.base = { az: this.base.az, el: v === 'top' ? Math.PI / 2 : 0.95, r: 14.2, tx: 0, tz: 0 }; this.cam = { ...this.base }; this._rebase();
@@ -115,8 +117,9 @@ export class Board3D {
   // Figur als Foto-Aufsicht: ein flaches Bild, das auf dem Brett liegt (wie auf dem echten Brett von oben)
   makePiece(type, color) {
     const key = color + type, mt = pmeta[key], grp = new Group(), mat = this._pieceMat(key).clone();
-    const geo = new PlaneGeometry(mt.w, mt.h), sp = new Mesh(geo, mat);
-    sp.rotation.x = -Math.PI / 2; sp.position.set(0, .06, .47 - mt.h / 2); grp.add(sp);
+    const S = 1.1; // Figuren etwas größer als ursprünglich, Fuß bleibt an derselben Stelle im Feld
+    const geo = new PlaneGeometry(mt.w * S, mt.h * S), sp = new Mesh(geo, mat);
+    sp.rotation.x = -Math.PI / 2; sp.position.set(0, .06, .47 - mt.h * S / 2); grp.add(sp);
     if (!this._shTex) {
       const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 2, 32, 32, 32);
       g.addColorStop(0, 'rgba(0,0,0,.45)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
@@ -220,7 +223,8 @@ export class Board3D {
     await this._tween(dur, (e) => { mesh.position.x = lerp(a.x, b.x, e); mesh.position.z = lerp(a.z, b.z, e); mesh.position.y = Math.sin(Math.PI * e) * .8; }, easeInOut);
     mesh.position.y = 0;
   }
-  traySlot(col, k) { return col === 'w' ? { x: -4.62, z: 3.9 - k * .48 } : { x: 4.62, z: -3.9 + k * .48 }; }
+  // Ablage für geschlagene Figuren: Weiß unten (Weiß-Seite), Schwarz oben, je eine Reihe entlang des Rahmens.
+  traySlot(col, k) { return col === 'w' ? { x: -3.85 + k * .48, z: 4.76 } : { x: 3.85 - k * .48, z: -4.76 }; }
   _buildHand() {
     // Foto einer echten Hand (Rückansicht, weißer Hemdärmel) als flache Textur über dem Brett
     const W = 2.8, k = W / 1024, Hh = 1536 * k, g = new Group(), ph = new Group(), loader = new TextureLoader();
