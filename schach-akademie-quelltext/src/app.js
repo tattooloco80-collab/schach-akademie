@@ -7,9 +7,7 @@ import { Board2D } from './board2d.js';
 import { BoardView } from './boardview.js';
 import KNIGHT from './knight.svg';
 import { store, deSan, GLYPH, moveSpoken, tick, listenOnce, parseVoiceMove, getSample, getDictation, addDebugLog, getDebugLogs } from './util.js';
-import { apiLogin, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser, setGetMpUser } from './api-client.js';
-
-setGetMpUser(() => mpUser());
+import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser } from './api-client.js';
 
 /* global __WORKER_SRC__ */
 const app = document.getElementById('app');
@@ -149,70 +147,55 @@ async function openTutor(getCtx, intro = 'Frag mich etwas zur Stellung oder zur 
 }
 
 /* ───── Multiplayer ───── */
-let firebaseReady = false;
-let currentMultiplayerUser = null;
-
-function generateNickname() {
-  const names = ['Ben', 'Carina', 'Spieler', 'Schach', 'König'];
-  const name = names[Math.floor(Math.random() * names.length)];
-  const num = Math.floor(Math.random() * 999);
-  return `${name}${num}`;
-}
-
+// Privater Familienzugang: Anmeldung mit E-Mail und Passwort (Firebase Authentication).
+// Nur freigegebene Konten (allowed/<uid> in der Datenbank) kommen in die Lobby.
 const mpUser = () => store.get('multiplayerUser', null);
 
 async function setupMultiplayer() {
-  const saved = mpUser();
-  if (saved && saved.nickname) {
+  if (hasSession()) {
     toast('⏳ Verbinde …', 1500);
-    const r = await apiLogin(saved.nickname);
-    if (r.error) { toast('⚠️ ' + r.error + ' – bitte Internet prüfen'); store.del('multiplayerUser'); return multiplayerLogin(); }
-    store.set('multiplayerUser', r.user);
-    return multiplayerLobby();
+    const r = await apiResume();
+    if (r.user) { store.set('multiplayerUser', r.user); return multiplayerLobby(); }
+    return multiplayerLogin(r.error);
   }
   multiplayerLogin();
 }
 
-function multiplayerLogin() {
-  const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Multiplayer</h2><span></span></header><div class="pad">
-    <p style="margin:20px 0;">Dein Nickname (frei wählbar):</p>
-    <div style="display:flex;gap:8px;margin:16px 0;">
-      <input type="text" id="nick-input" placeholder="z.B. Ben, Anna..." maxlength="30" style="flex:1;padding:8px;border:1px solid #666;border-radius:4px;">
-      <button class="btn" data-a="refresh" style="width:60px;">🔄</button>
-    </div>
-    <p style="font-size:0.9em;color:#999;margin:8px 0;">🔄 erzeugt einen zufälligen Namen</p>
-    <button class="btn pri wide" data-a="login">Anmelden & spielen</button>
-    <button class="btn wide" data-a="back">Zurück</button>
-  </div></div>`);
-
-  el.onclick = async (e) => {
+function multiplayerLogin(message = '') {
+  const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Familien-Lobby</h2><span></span></header><form class="pad mp-login">
+    <p style="margin:16px 0 8px;">Melde dich mit deinem Familienkonto an.</p>
+    <label for="mp-email" style="display:block;margin-top:12px;">E-Mail</label>
+    <input id="mp-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required style="width:100%;padding:10px;border:1px solid #666;border-radius:4px;box-sizing:border-box;">
+    <label for="mp-pass" style="display:block;margin-top:12px;">Passwort</label>
+    <input id="mp-pass" type="password" autocomplete="current-password" required style="width:100%;padding:10px;border:1px solid #666;border-radius:4px;box-sizing:border-box;">
+    <p class="net" role="status" style="min-height:1.4em;margin:12px 0;color:#b33;">${esc(message || '')}</p>
+    ${usesEmulator() ? '<p style="font-size:.8em;color:#999;">Testmodus: lokaler Firebase-Emulator</p>' : ''}
+    <button class="btn pri wide" type="submit">Anmelden & spielen</button>
+    <button class="btn wide" type="button" data-a="back">Zurück</button>
+  </form></div>`);
+  el.onclick = (e) => {
     const b = e.target.closest('button');
-    if (!b) return;
-    const a = b.dataset.a;
-    if (b.classList.contains('back') || a === 'back') return home();
-    if (a === 'refresh') {
-      const inp = $('#nick-input', el);
-      inp.value = generateNickname();
-      inp.focus();
-      return;
-    }
-    if (a === 'login') {
-      const nick = $('#nick-input', el).value.trim();
-      if (!nick) return toast('Gib einen Namen ein');
-      toast('⏳ Verbinde …', 1500);
-      const result = await apiLogin(nick);
-      if (result.error) return toast('⚠️ ' + result.error);
-      store.set('multiplayerUser', result.user);
-      toast('✅ Angemeldet als ' + result.user.nickname + '!');
-      multiplayerLobby();
-    }
+    if (b && (b.classList.contains('back') || b.dataset.a === 'back')) home();
+  };
+  $('form', el).onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', el);
+    if (btn.disabled) return;
+    btn.disabled = true; $('.net', el).textContent = 'Verbinde …';
+    const result = await apiLogin($('#mp-email', el).value, $('#mp-pass', el).value);
+    btn.disabled = false;
+    if (!el.isConnected) return;
+    if (result.error) { $('.net', el).textContent = result.error; return; }
+    store.set('multiplayerUser', result.user);
+    toast('✅ Angemeldet als ' + result.user.nickname);
+    multiplayerLobby();
   };
   show(el);
 }
 
 function multiplayerLobby() {
-  const user = getCurrentUser() || mpUser();
-  if (!user) return home();
+  const user = getCurrentUser();
+  if (!user) return setupMultiplayer();
 
   let timer = null, alive = true, entering = false, polling = false, sig = '';
 
@@ -276,6 +259,7 @@ function multiplayerLobby() {
     const st = await apiLobbyState();
     polling = false;
     if (!alive || entering) return;
+    if (st.status === 401 || st.status === 403) { alive = false; clearInterval(timer); return multiplayerLogin(st.error); }
     if (st.started) {
       entering = true;
       await apiMarkSeen(st.started.id);
@@ -369,9 +353,10 @@ function showProfile() {
   if (!u) return setupMultiplayer();
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>👤 Mein Profil</h2><span></span></header><div class="pad">
     <div class="opt" style="text-align:center;padding:20px;">
-      <p style="font-size:0.9em;color:#999;margin-bottom:8px;">Dein aktueller Nickname:</p>
+      <p style="font-size:0.9em;color:#999;margin-bottom:8px;">Dein angezeigter Name:</p>
       <p style="font-size:1.5em;font-weight:bold;margin:16px 0;">${esc(u.nickname)}</p>
       <p style="color:#999;">Elo: ${u.elo}</p>
+      ${u.email ? `<p style="color:#999;font-size:.85em;margin-top:8px;">Konto: ${esc(u.email)}</p>` : ''}
     </div>
     <button class="btn pri wide" data-a="change" style="margin-bottom:12px;">✏️ Ändern</button>
     <button class="btn wide" data-a="logout" style="background:#8B0000;color:#fff;">🚪 Abmelden</button>
@@ -997,4 +982,4 @@ function settingsScreen() {
 }
 
 window.__app = { LESSONS, repeatScreen, repQueue, sqXY: (q) => window.__board && window.__board.sqXY(q), analysisScreen, home, gameScreen, lessonScreen, learnHome, trainHome, puzzleScreen, settings };
-mpUser() ? setupMultiplayer() : home();
+hasSession() ? setupMultiplayer() : home();

@@ -1,65 +1,149 @@
-// Multiplayer direkt über die Firebase Realtime Database (REST) – kein eigener Server nötig.
-const DB = 'https://schach-akademie-default-rtdb.firebaseio.com';
+// Multiplayer über Firebase Realtime Database (REST) mit privatem Familienzugang.
+// Anmeldung: Firebase Authentication mit E-Mail und Passwort (kostenlos im Spark-Tarif).
+// Zugriff: nur Konten, die in der Datenbank unter allowed/<uid> freigegeben sind (siehe database.rules.json).
+// Kein eigener Server nötig.
+
+const FIREBASE = {
+  apiKey: 'AIzaSyDGBhPYZ4Srho30_L6-Q12-udgGTGutUQ', // öffentlicher Web-Schlüssel, kein Geheimnis
+  db: 'https://schach-akademie-default-rtdb.firebaseio.com',
+  ns: 'schach-akademie-default-rtdb',
+};
 const ONLINE_MS = 90000;
 const CHALLENGE_MS = 10 * 60000;
+const AUTH_KEY = 'sa_mpAuth';
+
+// Nur für lokale Tests: Firebase-Emulator statt Live-Datenbank.
+// Aktiv ausschließlich auf localhost/127.0.0.1 und nur, wenn localStorage 'schachEmulator' = 'an' gesetzt ist.
+const EMU = (() => {
+  try {
+    return ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('schachEmulator') === 'an';
+  } catch (e) { return false; }
+})();
+const DB = EMU ? 'http://127.0.0.1:9000' : FIREBASE.db;
+const AUTH_URL = EMU ? 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1' : 'https://identitytoolkit.googleapis.com/v1';
+const TOKEN_URL = EMU ? 'http://127.0.0.1:9099/securetoken.googleapis.com/v1' : 'https://securetoken.googleapis.com/v1';
 
 let currentUser = null;
-let getMpUser = null;
+let session = null; // { uid, email, idToken, refreshToken, expires }
 
-export const setGetMpUser = (fn) => { getMpUser = fn; };
+const loadSession = () => { try { return JSON.parse(localStorage.getItem(AUTH_KEY) || 'null'); } catch (e) { return null; } };
+const saveSession = (s) => { session = s; try { s ? localStorage.setItem(AUTH_KEY, JSON.stringify(s)) : localStorage.removeItem(AUTH_KEY); } catch (e) {} };
+session = loadSession();
 
-const ensureUser = () => currentUser || (getMpUser ? getMpUser() : null);
+class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
-async function db(method, path, body) {
+async function timed(url, opts = {}, ms = 8000) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 8000);
-  try {
-    const res = await fetch(`${DB}/${path}.json`, { method, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return await res.json();
-  } finally { clearTimeout(t); }
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctl.signal }); } finally { clearTimeout(t); }
 }
 
-const uidOf = (nick) => 'u_' + [...nick.trim().toLowerCase()].map((c) => (/[a-z0-9]/.test(c) ? c : c.codePointAt(0).toString(16) + '_')).join('');
+const AUTH_ERRORS = {
+  INVALID_LOGIN_CREDENTIALS: 'E-Mail oder Passwort falsch',
+  INVALID_PASSWORD: 'E-Mail oder Passwort falsch',
+  EMAIL_NOT_FOUND: 'E-Mail oder Passwort falsch',
+  INVALID_EMAIL: 'Bitte eine gültige E-Mail-Adresse eingeben',
+  USER_DISABLED: 'Dieses Konto ist gesperrt',
+  TOO_MANY_ATTEMPTS_TRY_LATER: 'Zu viele Versuche – bitte später noch einmal',
+  MISSING_PASSWORD: 'Bitte Passwort eingeben',
+};
 
-export async function apiLogin(nickname) {
+async function freshToken() {
+  if (!session) throw new ApiError('Nicht angemeldet', 401);
+  if (Date.now() < session.expires) return session.idToken;
+  const res = await timed(`${TOKEN_URL}/token?key=${FIREBASE.apiKey}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(session.refreshToken),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 400) { saveSession(null); throw new ApiError('Bitte melde dich erneut an', 401); }
+    throw new ApiError('Keine Verbindung', 0);
+  }
+  saveSession({ ...session, idToken: data.id_token, refreshToken: data.refresh_token, expires: Date.now() + (Number(data.expires_in) - 60) * 1000 });
+  return session.idToken;
+}
+
+async function db(method, path, body) {
+  const token = await freshToken();
+  const q = new URLSearchParams({ auth: token });
+  if (EMU) q.set('ns', 'demo-schach-default-rtdb');
+  let res;
   try {
-    const nick = nickname.trim();
-    const uid = uidOf(nick);
-    const old = await db('GET', `players/${uid}`);
-    const elo = old && old.elo ? old.elo : 1200;
-    await db('PUT', `players/${uid}`, { nickname: nick, elo, lastSeen: Date.now() });
-    currentUser = { uid, nickname: nick, elo };
-    return { success: true, user: currentUser };
+    res = await timed(`${DB}/${path}.json?${q}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) { throw new ApiError('Keine Verbindung', 0); }
+  if (res.status === 401 || res.status === 403) throw new ApiError('Kein Zugriff', 403);
+  if (!res.ok) throw new ApiError('HTTP ' + res.status, res.status);
+  return res.json();
+}
+
+const fail = (e, fallback) => ({ error: e && e.status === 403 ? 'Dieses Konto ist nicht für die Familien-Lobby freigegeben.' : e && e.status === 401 ? e.message : fallback, status: e && e.status });
+
+// Nur für die App-Logik: Nutzer, der in der Lobby erscheint.
+async function loadProfile() {
+  const uid = session.uid;
+  let p = await db('GET', `players/${uid}`);
+  if (!p) {
+    const nick = (session.email || 'Spieler').split('@')[0].slice(0, 30) || 'Spieler';
+    p = { nickname: nick, elo: 1200, lastSeen: Date.now() };
+    await db('PUT', `players/${uid}`, p);
+  }
+  currentUser = { uid, nickname: p.nickname, elo: p.elo || 1200, email: session.email };
+  return currentUser;
+}
+
+export const hasSession = () => !!session;
+export const usesEmulator = () => EMU;
+
+export async function apiLogin(email, password) {
+  try {
+    const res = await timed(`${AUTH_URL}/accounts:signInWithPassword?key=${FIREBASE.apiKey}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: String(email || '').trim(), password: String(password || ''), returnSecureToken: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const code = String(data?.error?.message || '').split(' ')[0];
+      return { error: AUTH_ERRORS[code] || 'Anmeldung fehlgeschlagen' };
+    }
+    saveSession({ uid: data.localId, email: data.email, idToken: data.idToken, refreshToken: data.refreshToken, expires: Date.now() + (Number(data.expiresIn) - 60) * 1000 });
   } catch (e) {
     return { error: 'Keine Verbindung zum Server' };
+  }
+  return apiResume();
+}
+
+// Gespeicherte Anmeldung wiederverwenden (App-Neustart).
+export async function apiResume() {
+  try {
+    const user = await loadProfile();
+    return { success: true, user };
+  } catch (e) {
+    if (e.status === 403) { saveSession(null); currentUser = null; }
+    return fail(e, 'Keine Verbindung zum Server');
   }
 }
 
 export async function apiLogout() {
-  const me = ensureUser();
-  if (!me) return;
-  try { await db('PUT', `players/${me.uid}/lastSeen`, 0); } catch (e) {}
+  try { if (currentUser) await db('PUT', `players/${currentUser.uid}/lastSeen`, 0); } catch (e) {}
   currentUser = null;
+  saveSession(null);
 }
 
 export async function apiRename(newNick) {
-  const old = ensureUser();
-  if (!old) return { error: 'Nicht angemeldet' };
-  currentUser = old;
-  const r = await apiLogin(newNick);
-  if (r.error) { currentUser = old; return r; }
-  if (r.user.uid !== old.uid) {
-    r.user.elo = old.elo;
-    try { await db('PUT', `players/${r.user.uid}/elo`, old.elo); await db('DELETE', `players/${old.uid}`); } catch (e) {}
-  }
-  return r;
+  if (!currentUser) return { error: 'Nicht angemeldet' };
+  const nick = String(newNick || '').trim().slice(0, 30);
+  if (!nick) return { error: 'Gib einen Namen ein' };
+  try {
+    await db('PUT', `players/${currentUser.uid}/nickname`, nick);
+    currentUser = { ...currentUser, nickname: nick };
+    return { success: true, user: currentUser };
+  } catch (e) { return fail(e, 'Speichern fehlgeschlagen'); }
 }
 
 export async function apiLobbyState() {
-  const me = ensureUser();
-  if (!me) return { error: 'Nicht angemeldet' };
-  if (!currentUser) currentUser = me;
+  const me = currentUser;
+  if (!me) return { error: 'Nicht angemeldet', status: 401 };
   const now = Date.now();
   try {
     const [players, challenges] = await Promise.all([
@@ -70,79 +154,83 @@ export async function apiLobbyState() {
     const list = Object.entries(players || {})
       .filter(([uid, p]) => uid !== me.uid && p && now - (p.lastSeen || 0) < ONLINE_MS)
       .map(([uid, p]) => ({ uid, nickname: p.nickname, elo: p.elo || 1200 }));
-    let incoming = [], started = null;
+    const incoming = []; let started = null;
     for (const [id, c] of Object.entries(challenges || {})) {
       if (!c) continue;
       const age = now - (c.createdAt || 0);
       if (c.to === me.uid && c.status === 'pending' && age < CHALLENGE_MS) incoming.push({ id, ...c });
       if (c.from === me.uid && c.status === 'accepted' && c.gameId && !c.seen && age < 6 * CHALLENGE_MS && !started) started = { id, gameId: c.gameId, opponent: c.toNickname };
-      if (age > 3600000 && c.from === me.uid) db('DELETE', `challenges/${id}`).catch(() => {});
+      if (age > 3600000 && (c.from === me.uid || c.to === me.uid)) db('DELETE', `challenges/${id}`).catch(() => {});
     }
-    return { players: list, challenges: incoming, started };
-  } catch (e) {
-    return { error: 'Keine Verbindung' };
-  }
+    if (players && players[me.uid]) currentUser = { ...me, nickname: players[me.uid].nickname, elo: players[me.uid].elo || me.elo };
+    return { players: list, challenges: incoming, started, user: currentUser };
+  } catch (e) { return fail(e, 'Keine Verbindung'); }
 }
 
 export async function apiMarkSeen(challengeId) {
+  if (!challengeId) return;
   try { await db('PUT', `challenges/${challengeId}/seen`, true); } catch (e) {}
 }
 
 export async function apiSendChallenge(opponentUid, opponentNickname) {
-  const me = ensureUser();
+  const me = currentUser;
   if (!me) return { error: 'Nicht angemeldet' };
-  currentUser = me;
   try {
     const r = await db('POST', 'challenges', {
-      from: currentUser.uid, fromNickname: currentUser.nickname,
-      to: opponentUid, toNickname: opponentNickname,
+      from: me.uid, fromNickname: me.nickname, to: opponentUid, toNickname: opponentNickname,
       status: 'pending', createdAt: Date.now(),
     });
     return { success: true, challengeId: r.name };
-  } catch (e) {
-    return { error: 'Senden fehlgeschlagen' };
-  }
+  } catch (e) { return fail(e, 'Senden fehlgeschlagen'); }
 }
 
 export async function apiAcceptChallenge(challengeId) {
-  const me = ensureUser();
+  const me = currentUser;
   if (!me) return { error: 'Nicht angemeldet' };
-  if (!currentUser) currentUser = me;
   try {
     const c = await db('GET', `challenges/${challengeId}`);
     if (!c || c.status !== 'pending') return { error: 'Herausforderung nicht mehr verfügbar' };
-    const oppElo = await db('GET', `players/${c.from}/elo`);
+    const opp = await db('GET', `players/${c.from}`);
+    const oppElo = (opp && opp.elo) || 1200;
     const g = await db('POST', 'games', {
-      white: c.from, whiteName: c.fromNickname, whiteElo: oppElo || 1200,
+      white: c.from, whiteName: c.fromNickname, whiteElo: oppElo,
       black: me.uid, blackName: me.nickname, blackElo: me.elo,
-      createdAt: Date.now(),
+      createdAt: Date.now(), ply: 0, challengeId,
     });
-    await db('PUT', `challenges/${challengeId}/gameId`, g.name);
-    await db('PUT', `challenges/${challengeId}/status`, 'accepted');
-    return { success: true, gameId: g.name, opponent: c.fromNickname, oppElo: oppElo || 1200 };
-  } catch (e) {
-    return { error: 'Annehmen fehlgeschlagen' };
-  }
+    await db('PATCH', `challenges/${challengeId}`, { gameId: g.name, status: 'accepted' });
+    return { success: true, gameId: g.name, opponent: c.fromNickname, oppElo };
+  } catch (e) { return fail(e, 'Annehmen fehlgeschlagen'); }
 }
 
 export async function apiDeclineChallenge(challengeId) {
-  try { await db('PUT', `challenges/${challengeId}/status`, 'declined'); return { success: true }; } catch (e) { return { error: 'Fehler' }; }
+  try { await db('PUT', `challenges/${challengeId}/status`, 'declined'); return { success: true }; } catch (e) { return fail(e, 'Fehler'); }
 }
 
 export async function apiGetGameState(gameId) {
   try {
     const g = await db('GET', `games/${gameId}`);
     if (!g) return { error: 'Partie nicht gefunden' };
-    g.moves = Array.isArray(g.moves) ? g.moves : Object.values(g.moves || {});
+    const m = g.moves || {};
+    g.moves = Array.isArray(m) ? m.filter((x) => x != null) : Object.keys(m).sort((a, b) => a - b).map((k) => m[k]);
     return { game: g };
   } catch (e) {
-    return { error: 'Keine Verbindung' };
+    if (e.status === 403) return { error: 'Partie nicht gefunden', status: 403 };
+    return fail(e, 'Keine Verbindung');
   }
 }
 
+// Zug als nächsten Halbzug anfügen: moves/<index> und ply werden gemeinsam geschrieben.
 export async function apiSendMove(gameId, index, uci) {
   for (let i = 0; i < 3; i++) {
-    try { await db('PUT', `games/${gameId}/moves/${index}`, uci); return { success: true }; } catch (e) { await new Promise((r) => setTimeout(r, 400)); }
+    try {
+      await db('PATCH', `games/${gameId}`, { ['moves/' + index]: uci, ply: index + 1 });
+      return { success: true };
+    } catch (e) {
+      // Bestätigung verloren? Dann steht der Zug schon in der Partie.
+      try { const g = await apiGetGameState(gameId); if (g.game && g.game.moves[index] === uci) return { success: true }; } catch (e2) {}
+      if (e.status === 403) return { error: 'Zug nicht erlaubt' };
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
   return { error: 'Zug nicht übertragen' };
 }
@@ -152,22 +240,20 @@ export async function apiEndGame(gameId, result) {
     const cur = await db('GET', `games/${gameId}/result`);
     if (!cur) await db('PUT', `games/${gameId}/result`, result);
     return { success: true };
-  } catch (e) { return { error: 'Fehler' }; }
+  } catch (e) { return fail(e, 'Fehler'); }
 }
 
 export async function apiUpdateElo(oppElo, score) {
-  const me = ensureUser();
+  const me = currentUser;
   if (!me) return null;
-  if (!currentUser) currentUser = me;
   try {
     const mine = (await db('GET', `players/${me.uid}/elo`)) || me.elo || 1200;
     const exp = 1 / (1 + Math.pow(10, ((oppElo || 1200) - mine) / 400));
-    const nw = Math.max(100, Math.round(mine + 32 * (score - exp)));
+    const nw = Math.min(3000, Math.max(100, Math.round(mine + 32 * (score - exp))));
     await db('PUT', `players/${me.uid}/elo`, nw);
-    if (currentUser) currentUser.elo = nw;
+    currentUser = { ...currentUser, elo: nw };
     return nw;
   } catch (e) { return null; }
 }
 
 export const getCurrentUser = () => currentUser;
-export const setCurrentUser = (u) => { currentUser = u; };

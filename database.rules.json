@@ -3,11 +3,16 @@
     ".read": false,
     ".write": false,
 
+    "allowed": {
+      ".read": false,
+      ".write": false
+    },
+
     "players": {
-      ".read": true,
+      ".read": "auth != null && root.child('allowed').child(auth.uid).val() === true",
       "$uid": {
-        ".write": true,
-        ".validate": "$uid.matches(/^u_[a-z0-9_]{1,200}$/) && newData.hasChildren(['nickname', 'elo', 'lastSeen'])",
+        ".write": "auth != null && auth.uid === $uid && root.child('allowed').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['nickname', 'elo', 'lastSeen'])",
         "nickname": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
         "elo": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3000" },
         "lastSeen": { ".validate": "newData.isNumber()" },
@@ -16,43 +21,48 @@
     },
 
     "challenges": {
-      ".read": true,
+      ".read": "auth != null && root.child('allowed').child(auth.uid).val() === true",
       "$id": {
-        ".write": true,
+        ".write": "auth != null && root.child('allowed').child(auth.uid).val() === true && (data.exists() ? (auth.uid === data.child('from').val() || auth.uid === data.child('to').val()) : newData.child('from').val() === auth.uid)",
         ".validate": "newData.hasChildren(['from', 'to', 'status', 'createdAt'])",
-        "from": { ".validate": "newData.isString() && newData.val().length <= 210" },
-        "to": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        "from": { ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === auth.uid" },
+        "to": { ".validate": "data.exists() ? newData.val() === data.val() : (newData.val() !== auth.uid && root.child('allowed').child(newData.val()).val() === true)" },
         "fromNickname": { ".validate": "newData.isString() && newData.val().length <= 30" },
         "toNickname": { ".validate": "newData.isString() && newData.val().length <= 30" },
-        "status": { ".validate": "newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'declined'" },
-        "createdAt": { ".validate": "newData.isNumber()" },
-        "gameId": { ".validate": "newData.isString() && newData.val().length <= 40" },
-        "seen": { ".validate": "newData.isBoolean()" },
+        "createdAt": { ".validate": "data.exists() ? newData.val() === data.val() : newData.isNumber()" },
+        "status": { ".validate": "newData.val() === data.val() || (!data.exists() && newData.val() === 'pending') || (data.val() === 'pending' && auth.uid === data.parent().child('to').val() && (newData.val() === 'accepted' || newData.val() === 'declined'))" },
+        "gameId": { ".validate": "!data.exists() && auth.uid === data.parent().child('to').val() && newData.isString() && root.child('games').child(newData.val()).child('challengeId').val() === $id" },
+        "seen": { ".validate": "newData.isBoolean() && auth.uid === data.parent().child('from').val()" },
         "$other": { ".validate": false }
       }
     },
 
     "games": {
-      ".read": true,
       "$id": {
-        ".write": "!data.exists() && newData.exists()",
-        ".validate": "newData.hasChildren(['white', 'black', 'createdAt'])",
-        "white": { ".validate": "newData.isString() && newData.val().length <= 210" },
-        "black": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        ".read": "auth != null && root.child('allowed').child(auth.uid).val() === true && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid)",
+        ".write": "auth != null && root.child('allowed').child(auth.uid).val() === true && !data.exists() && newData.child('black').val() === auth.uid",
+        ".validate": "newData.hasChildren(['white', 'black', 'createdAt', 'ply', 'challengeId']) && (data.exists() || (newData.child('ply').val() === 0 && !newData.hasChild('moves') && !newData.hasChild('result') && root.child('challenges').child(newData.child('challengeId').val()).child('from').val() === newData.child('white').val() && root.child('challenges').child(newData.child('challengeId').val()).child('to').val() === auth.uid && root.child('challenges').child(newData.child('challengeId').val()).child('status').val() === 'pending'))",
+        "white": { ".validate": "data.exists() ? newData.val() === data.val() : newData.isString()" },
+        "black": { ".validate": "data.exists() ? newData.val() === data.val() : newData.isString()" },
         "whiteName": { ".validate": "newData.isString() && newData.val().length <= 30" },
         "blackName": { ".validate": "newData.isString() && newData.val().length <= 30" },
         "whiteElo": { ".validate": "newData.isNumber()" },
         "blackElo": { ".validate": "newData.isNumber()" },
-        "createdAt": { ".validate": "newData.isNumber()" },
+        "createdAt": { ".validate": "data.exists() ? newData.val() === data.val() : newData.isNumber()" },
+        "challengeId": { ".validate": "data.exists() ? newData.val() === data.val() : newData.isString()" },
+        "ply": {
+          ".write": "auth != null && root.child('allowed').child(auth.uid).val() === true && newData.exists() && !data.parent().hasChild('result') && auth.uid === (data.val() % 2 === 0 ? data.parent().child('white').val() : data.parent().child('black').val())",
+          ".validate": "newData.isNumber() && ((!data.exists() && !data.parent().exists() && newData.val() === 0) || (data.exists() && newData.val() === data.val() + 1 && newData.parent().child('moves').child('' + data.val()).exists() && newData.val() <= 999))"
+        },
         "moves": {
           "$i": {
-            ".write": "!data.exists() && newData.exists()",
-            ".validate": "$i.matches(/^[0-9]{1,3}$/) && newData.isString() && newData.val().matches(/^[a-h][1-8][a-h][1-8][qrbn]?$/)"
+            ".write": "auth != null && root.child('allowed').child(auth.uid).val() === true && newData.exists() && !data.exists() && !data.parent().parent().hasChild('result') && $i === '' + data.parent().parent().child('ply').val() && auth.uid === (data.parent().parent().child('ply').val() % 2 === 0 ? data.parent().parent().child('white').val() : data.parent().parent().child('black').val())",
+            ".validate": "newData.isString() && newData.val().matches(/^[a-h][1-8][a-h][1-8][qrbn]?$/) && newData.parent().parent().child('ply').val() === data.parent().parent().child('ply').val() + 1"
           }
         },
         "result": {
-          ".write": "!data.exists() && newData.exists()",
-          ".validate": "newData.hasChildren(['winner'])",
+          ".write": "auth != null && root.child('allowed').child(auth.uid).val() === true && newData.exists() && !data.exists() && (auth.uid === data.parent().child('white').val() || auth.uid === data.parent().child('black').val())",
+          ".validate": "newData.hasChildren(['winner', 'reason']) && (newData.child('winner').val() === 'draw' || newData.child('winner').val() === (auth.uid === data.parent().child('white').val() ? 'b' : 'w') || (newData.child('winner').val() === (auth.uid === data.parent().child('white').val() ? 'w' : 'b') && (data.parent().child('ply').val() % 2 === 0 ? data.parent().child('white').val() : data.parent().child('black').val()) !== auth.uid))",
           "winner": { ".validate": "newData.val() === 'w' || newData.val() === 'b' || newData.val() === 'draw'" },
           "reason": { ".validate": "newData.isString() && newData.val().length <= 20" },
           "$other": { ".validate": false }

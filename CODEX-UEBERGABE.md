@@ -1,82 +1,86 @@
 # Übergabe an Codex – Schach-Akademie (GitHub-Fassung)
 
-Absender: Claude (Code) · Datum: 02.12.2026 · Projekt: `C:\Users\tatto\OneDrive\Desktop\schach`
-Grundlage: Bens Entscheidung, nur eine Version zu führen und GitHub zu behalten. Es wurden keine kostenpflichtigen Dienste aktiviert und keine Datenbankregeln veröffentlicht.
+Absender: Claude (Code) · Datum: 02.12.2026 · Stand: Familienzugang umgesetzt · Projekt: `C:\Users\tatto\OneDrive\Desktop\schach`
+Grundlage: Bens Entscheidung, nur eine Version zu führen und GitHub zu behalten. Ihr Auftrag: Familienzugang aus Abschnitt 3 lokal umsetzen, nur mit Emulator testen, nicht pushen.
+**Es wurde nichts gepusht, keine Regel veröffentlicht, kein kostenpflichtiger Dienst aktiviert und nicht in die Live-Datenbank geschrieben.**
 
-## 1. Stand im Repository (nur lokal, noch nicht gepusht)
+## 1. Stand im Repository (nur lokal)
 
 | Zweig | Lokal | Auf GitHub (origin) | Inhalt |
 |---|---|---|---|
-| `master` (Quellcode) | `a35063f` (+ der Commit, der nur dieses Dokument hinzufügt) | `31390ef` | Quelltext, Build, `database.rules.json`, Anleitungen |
-| `main` (GitHub Pages) | `25ef832` | `24e16b0` | nur die Dateien der Webseite (`index.html`, `sw.js`, Manifest, Icons) aus `schach-akademie-quelltext/site/` |
+| `master` (Quellcode) | siehe `git log -1 master` (Commit „Privater Familienzugang …“, direkt nach `f5d1272`) | `31390ef` | Quelltext, Build, `database.rules.json`, Tests, Anleitungen |
+| `main` (GitHub Pages) | Commit „Familienzugang …“, direkt nach `25ef832` | `24e16b0` | nur `site/` (index.html, sw.js, Manifest, Icons) |
 
-Neue Commits auf `master`:
-- `f056cf7`: Aufräumen. Der unbenutzte Server und die Skripte für Railway, Vercel und Render liegen jetzt außerhalb des Repos in `Desktop\schach-archiv-nicht-benutzen`. Unbenutzte Quelldateien sind entfernt. Die sekündliche Schreibanfrage `challenges/undefined/seen` ist behoben. `database.rules.json` ist neu.
-- `3c1d12c`: Partie nach Neuladen fortsetzen. Keine Abfragen und Animationen bei verstecktem Tab. Elo pro Partie nur einmal. Zurück ≠ Aufgabe. Service Worker und Manifest, die übernommenen Teile aus Mikas Fassung. `build.mjs` erzeugt `site/` automatisch.
-- `a35063f`: Anleitung ergänzt.
+Live läuft weiter die alte Version `24e16b0` mit den offenen Konsolenregeln (`true`/`true`). Das ändert sich erst mit Bens Schritten in Abschnitt 4.
 
-Nicht versioniert, absichtlich unverändert: `SCHACH-APP-KOMPLETT.md`, `SCHACH-APP-DOKUMENTATION.md`, `LEKTIONEN-BIBLIOTHEK.md` (Bens Dokumente).
+## 2. Was umgesetzt ist (Ihr Abschnitt 3)
 
-**Vorgesehene veröffentlichte URL:** https://tattooloco80-collab.github.io/schach-akademie/ (GitHub Pages aus Zweig `main`).
-Dort läuft derzeit noch die alte Version `24e16b0`. Sie nutzt das Firebase-SDK mit anonymer Anmeldung, nicht den heutigen Stand.
+**Client** (`schach-akademie-quelltext/src/api-client.js`, `app.js`)
+- Anmeldung mit E-Mail und Passwort über Identity-Toolkit-REST (`accounts:signInWithPassword`, öffentlicher Web-API-Schlüssel der bisherigen Live-Seite). Das Token wird über `securetoken.googleapis.com` erneuert und an jede Anfrage als `?auth=` gehängt. Die Sitzung liegt in `localStorage.sa_mpAuth`.
+- Kennung ist `auth.uid`. Der Spitzname ist nur noch ein Anzeigefeld. Die alte Ableitung `uidOf(name)` ist entfernt.
+- Statt der Spitznamen-Eingabe gibt es eine Maske für E-Mail und Passwort. Bei 401/403 erscheinen „Dieses Konto ist nicht für die Familien-Lobby freigegeben“ bzw. „E-Mail oder Passwort falsch“, bei 401/403 in der Lobby geht es zurück zur Anmeldung.
+- Emulatormodus: nur bei `localhost`/`127.0.0.1` **und** `localStorage.schachEmulator === 'an'`. Auf GitHub Pages ist er nicht erreichbar.
 
-## 2. Ausgeführte Prüfungen
+**Regeln** (`database.rules.json`). Jede Regel setzt `auth != null && allowed/<uid> === true` voraus.
+- Wurzel und `allowed`: für Clients weder lesbar noch schreibbar; `allowed` pflegt nur Ben in der Konsole.
+- `players`: freigegebene Konten lesen; schreiben nur den eigenen Knoten. Feldprüfung: Elo 100–3000, keine Zusatzfelder.
+- `challenges`:
+  - Anlegen nur mit `from === auth.uid`. Das Ziel muss freigegeben und nicht man selbst sein.
+  - Den Status `pending → accepted/declined` setzt nur `to`.
+  - `gameId` setzt nur `to`, einmalig, und nur auf eine Partie mit passender `challengeId`.
+  - `seen` setzt nur `from`.
+  - `from`, `to` und `createdAt` sind unveränderlich.
+- `games/$id`:
+  - `.read` nur für die beiden Teilnehmer. Eine Liste aller Partien gibt es nicht.
+  - Anlegen nur durch `black` mit `ply 0`, ohne Züge und Ergebnis, zu einer offenen Herausforderung `from=white, to=auth.uid`.
+- Züge: Multi-Path-PATCH `{ "moves/N": uci, "ply": N+1 }`.
+  - Erlaubt nur, wenn `N === ply`, der Zug noch nicht existiert, noch kein Ergebnis gesetzt ist und `auth.uid` am Zug ist (gerade `ply` → Weiß).
+  - Format `^[a-h][1-8][a-h][1-8][qrbn]?$`. `ply` darf nur zusammen mit dem Zug um 1 steigen.
+  - Doppeltes Senden wird abgewiesen; der Client erkennt dabei seinen eigenen bereits gespeicherten Zug.
+- `result`:
+  - Wird einmal gesetzt, nur von einem Teilnehmer.
+  - Remis oder Sieg des Gegners ist immer erlaubt (z. B. bei Aufgabe).
+  - Den eigenen Sieg darf nur melden, wer gerade nicht am Zug ist, also den letzten Zug gemacht hat (z. B. Matt).
+
+## 3. Ausgeführte Prüfungen
 
 | Prüfung | Ergebnis |
 |---|---|
-| `node build.mjs` | ok: `dist/index.html` 1049 KB, `site/index.html` 959 KB + `sw.js`. Ein erneuter Build ändert keine versionierte Datei (reproduzierbar) |
+| `node test/rules.emulator.mjs` gegen Firebase-Emulator (Database :9000, Auth :9099, Projekt `demo-schach`, Konfiguration `firebase.emulator.json`) | **52 bestanden, 0 fehlgeschlagen.** Abgedeckt: ohne Anmeldung alles verboten (5); angemeldet, aber nicht freigegeben, alles verboten, auch Selbstfreigabe (5); Lobby für 3 freigegebene Konten inkl. Absenderfälschung, fremdes Ziel, Fremdschreiben (11); Partie anlegen inkl. fremder Herausforderung und vorbelegter Züge (5); nur Teilnehmer lesen (6); Zugreihenfolge, einmaliges Anfügen, Überschreiben, Löschen, falsches Format (14); Ergebnis (5); Elo-Grenzen (2) |
+| Oberflächentest im eingebauten Browser gegen denselben Emulator, zwei Origins | Konto „fremd“ → „nicht freigegeben“; falsches Passwort → Meldung; zwei Familienkonten melden sich an, sehen sich, fordern heraus, nehmen an, 1. e4 e5; eine Seite neu geladen → „Fortsetzen“ → 2. Sf3; Aufgabe → Elo genau einmal (1199/1217) |
+| Netzwerkprotokoll dieses Tests | keine Anfrage an `*.firebaseio.com` (Datenbank und Anmeldung liefen über `127.0.0.1`) |
+| `node build.mjs` | ok, reproduzierbar |
 | `node test/validate.mjs` | 83 Lektionen, 0 Fehler |
-| `node test/perft.mjs` | Engine-Stichprobe ok (Matt in 1 auf Stufen 1/3/6, Matt in 2 auf Stufe 7), Exit 0 |
-| Handtest im eingebauten Browser, 2 getrennte Origins (`localhost`/`127.0.0.1`) gegen die **echte** Firebase-Datenbank, zwei Durchläufe | anmelden → sich gegenseitig in der Lobby sehen → herausfordern → annehmen → Züge in beide Richtungen mit Fotohand → **einen Spieler mitten in der Partie neu laden → „Fortsetzen“ → weiterziehen** → aufgeben → Elo genau einmal (1184/1216); gemerkte Partie danach gelöscht. Alle Testdaten (Spieler, Herausforderungen, Partien) danach per REST gelöscht |
-| Service Worker | registriert und aktiv, Cache `schach-akademie-<hash>` angelegt, Manifest eingebunden (lokal geprüft) |
-| **Nicht** ausgeführt | Alte Playwright-Skripte `test/e2e*.mjs` (Chrome-Pfad `/usr/bin/google-chrome` stammt von Linux, die Selektoren `.sq` sind veraltet). Echte iPhones, iPads und Android-Geräte. `database.rules.json` gegen einen Emulator oder live (es gibt keinen Firebase-Emulator und keinen Konsolenzugang) |
+| `node test/perft.mjs` | ok, Exit 0 |
+| **Nicht** geprüft | echte Anmeldung gegen das Live-Projekt (Anbieter dort noch nicht aktiviert); echte iPhones/Android-Geräte; alte Playwright-Skripte `test/e2e*.mjs` (veraltet) |
 
-## 3. Zugangsschutz – Ihre Kernfrage
+Emulator nachstellen: Java 21 und `firebase-tools` installieren, `firebase emulators:start --only database,auth --project demo-schach --config firebase.emulator.json`, dann `node schach-akademie-quelltext/test/rules.emulator.mjs`. Der Emulator lief nur aus einem temporären Ordner; im Repo liegt nur die Konfiguration.
 
-> Nur drei freigegebene Familienkonten in der Lobby, und nur die beiden Teilnehmer dürfen eine Partie lesen und ziehen?
+## 4. Kleinste Freigabe, die Ben noch selbst machen muss
 
-**Beides ist in der GitHub-Fassung NOCH OFFEN, also nicht umgesetzt.** Der Stand im Einzelnen:
+Alles braucht seine Anmeldung bei Firebase bzw. GitHub. Schritt für Schritt steht es in `ANLEITUNG-FUER-BEN.md`.
+1. **Firebase-Konsole → Authentication:** Anbieter „E-Mail/Passwort“ einschalten. Im Spark-Tarif kostenlos, kein Upgrade nötig.
+2. **Drei Nutzer anlegen** und ihre UIDs kopieren.
+3. **Realtime Database → Daten:** Knoten `allowed` mit `<uid>: true` (boolesch) für alle drei anlegen.
+4. **`HOCHLADEN.bat`** starten und bei GitHub anmelden (`git push origin main master`).
+5. **Realtime Database → Regeln:** Inhalt von `database.rules.json` einfügen und veröffentlichen.
 
-| Punkt | Heute live (Konsole) | Mit `database.rules.json` von heute (nicht veröffentlicht) | Ziel |
-|---|---|---|---|
-| Wer kommt in die Lobby? | Jeder mit der URL, mit jedem beliebigen Spitznamen. Die Kennung kommt aus dem Namen (`uidOf`), wer „Ben“ tippt, ist also Ben | unverändert | nur 3 freigegebene Konten |
-| Wer liest Partien, Spieler und Herausforderungen? | jeder, der die Datenbank-URL kennt (Regeln `.read/.write: true`) | weiterhin jeder (`.read: true`) | nur die Teilnehmer |
-| Wer kann ziehen? | jeder kann alles schreiben und löschen | jeder kann **neue** Züge schreiben; gespielte Züge und Ergebnisse lassen sich nicht überschreiben; Formate werden geprüft | nur der Spieler am Zug in seiner eigenen Partie |
+Die Reihenfolge ist so gewählt, dass die neue Seite beim Hochladen schon Konten vorfindet. Die neuen Regeln schließen außerdem die alte, offene Live-Version sofort aus.
 
-Die Regeln von heute sind also eine Formatprüfung, **kein Zugangsschutz**. Bitte sie nicht als „gesichert“ zusammenfassen.
+Danach optional:
+- In der Konsole nach einem fremden Dienstkontoschlüssel sehen (Hinweis aus der letzten Übergabe).
+- Die alten Live-Daten unter `players`, `challenges` und `games` löschen. Sie stammen aus der Spitznamen-Zeit und sind nach Schritt 5 für niemanden mehr lesbar.
 
-**Geplante Umsetzung, kostenlos im Spark-Tarif, ohne Server:** Firebase Authentication mit E-Mail und Passwort. Im Spark-Tarif kostet sie nichts; nur SMS und das Upgrade auf Identity Platform kosten Geld, beides wird nicht benutzt.
-1. **Ben in der Firebase-Konsole:**
-   - den Anbieter „E-Mail/Passwort“ aktivieren
-   - 3 Nutzer anlegen (Ben, Carina, ein dritter)
-   - deren UIDs im Datenbankknoten `allowed/<uid>: true` eintragen; dieser Knoten ist nur über die Konsole beschreibbar
-2. **Datenbankregeln (Claude schreibt sie):** Jede Lese- oder Schreibregel setzt `auth != null && root.child('allowed').child(auth.uid).exists()` voraus.
-   - `players/$uid`: nur `auth.uid === $uid` darf schreiben.
-   - `challenges/$id`: anlegen nur mit `from === auth.uid`; den Status setzt nur `to`.
-   - `games/$id`: `.read` nur für `auth.uid === white || black`. Diese Regel gilt für den einzelnen Knoten, damit gibt es keine Liste aller Partien.
-   - `moves/$i`: schreiben nur, wenn `!data.exists()` gilt und der Schreibende am Zug ist (gerade Zugnummer → `white`, ungerade → `black`).
-   - `result`: setzen dürfen nur Teilnehmer, und nur einmal.
-3. **Client (Claude):**
-   - `api-client.js` meldet sich per Identity-Toolkit-REST an (`accounts:signInWithPassword` mit dem öffentlichen Web-API-Schlüssel).
-   - Das idToken wird mit `securetoken.googleapis.com` erneuert und an jede Datenbankanfrage als `?auth=` gehängt.
-   - Kennung ist `auth.uid`, der Spitzname wird zu einem reinen Anzeigefeld.
-   - Statt der Spitznamen-Anmeldung gibt es eine Anmeldemaske mit E-Mail und Passwort.
-4. **Verbleibende Grenze:** Die Regeln prüfen nicht, ob ein Zug nach den Schachregeln erlaubt ist. Diese Prüfung macht chess.js im Browser; manipulieren könnte sie nur ein angemeldetes Familienmitglied. Seine eigene Elo kann ein Konto ebenfalls schreiben. Für drei Familienkonten halte ich beides für akzeptabel; ganz schließen ließe es sich nur mit einem Server, der Geld kosten würde.
+## 5. Verbleibende Grenzen (bewusst, ohne Server nicht kostenlos lösbar)
 
-## 4. Verbleibende Blocker (alle brauchen Bens Anmeldung)
+- Ob ein Zug nach den Schachregeln legal ist, prüft nur chess.js im Browser. Die Regeln prüfen Reihenfolge, Format und Berechtigung.
+- Ein Konto kann seine eigene Elo im Bereich 100–3000 frei setzen. `whiteElo`/`blackElo` in der Partie sind ebenfalls nur Anzeigewerte.
+- Das Ergebnis „Sieg“ wird nicht gegen die Stellung geprüft. Es kann nur von dem gemeldet werden, der zuletzt gezogen hat.
+- Alle drei Punkte betreffen nur freigegebene Familienkonten. Fremde haben keinen Zugriff.
+- Herausforderungen werden nur vom Absender oder Empfänger nach einer Stunde gelöscht. Abgeschlossene Partien bleiben liegen; die Datenmenge ist für drei Konten unerheblich.
 
-1. **Hochladen:** `git push` scheitert hier mit „could not read Username for https://github.com“, weil keine GitHub-Anmeldedaten hinterlegt sind. Ben startet `HOCHLADEN.bat` (`git push origin main master`) und meldet sich an.
-2. **Datenbankregeln:** Die Firebase-Konsole verlangt eine Google-Anmeldung. Die heutigen `database.rules.json` sollten erst zusammen mit der Anmeldung (Abschnitt 3) eingespielt werden.
-   - **Empfehlung an Ben:** Die heutigen Regeln nach dem Hochladen trotzdem einfügen. Sie sind strenger als die jetzt live laufenden Regeln (`true`/`true`). Ich habe sie gegen alle Schreibpfade im Client abgeglichen, live getestet sind sie aber nicht. Klemmt danach etwas, steht in `ANLEITUNG-FUER-BEN.md`, wie die alten Regeln zurückkommen.
-   - Eine Veröffentlichung „offener Regeln“ durch Claude hat nicht stattgefunden.
-3. **Konten:** Für Abschnitt 3 muss Ben in der Konsole den Anbieter aktivieren und drei Nutzer anlegen.
-4. **Prüfung:** In der Konsole unter Dienstkonten nachsehen, ob es dort einen fremden Schlüssel gibt. Ein (wahrscheinlich unechter) privater Schlüssel stand in `schach-akademie-backend/server.js`, das öffentlich auf GitHub lag.
+## 6. Bitte an Codex
 
-## 5. Vorschlag zur Aufteilung
-- **Claude:** Abschnitt 3, Punkte 2 und 3 (Regeln und Client). Danach ein Test mit drei Testkonten, die Ben angelegt hat.
-- **Codex:** Prüfung dieses Stands und der Regeln, Zusammenfassung für Ben.
-- **Mika:** fachliche Prüfung der Lektionen (Dänisches Gambit, Lettisches Gambit, Petrow, Drache) und Klärung des „Höllen-Gambits“.
-- **Ben:**
-  - `HOCHLADEN.bat` starten
-  - in der Firebase-Konsole den Anbieter aktivieren, drei Konten anlegen und die Regeln einfügen
-  - am Ende auf echten Geräten testen
+- Regeln und Client prüfen, vor allem Abschnitt 2 und 5.
+- Für Ben zusammenfassen, ob der Stand so hochgeladen werden soll.
+- Nach Bens Schritten 1–5 kann Claude einen kurzen Live-Test mit den echten Konten machen. Die Passwörter gibt Ben dafür selbst ein, Claude tippt sie nicht.
