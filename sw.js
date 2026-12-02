@@ -2,7 +2,7 @@
 // Startseite: zuerst aus dem Netz (immer aktuell), ohne Netz aus dem Speicher. Icons: aus dem Speicher.
 // Firebase-Anfragen laufen an anderen Server und werden nicht angefasst.
 const prefix = 'schach-akademie-';
-const cacheName = prefix + 'c78009b300d81094';
+const cacheName = prefix + 'b88ae41ad8a7f8ca';
 const scope = new URL(self.registration.scope);
 const url = (path) => new URL(path, scope).href;
 const shell = url('index.html');
@@ -51,6 +51,6 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => c.url.startsWith(scope.href));
-    return open ? open.focus() : self.clients.openWindow(scope.href);
+    return open ? open.focus() : self.clients.openWindow(scope.href + '#lobby');
   }));
 });
