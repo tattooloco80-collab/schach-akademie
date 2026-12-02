@@ -51,6 +51,6 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     const open = list.find((c) => c.url.startsWith(scope.href));
-    return open ? open.focus() : self.clients.openWindow(scope.href);
+    return open ? open.focus() : self.clients.openWindow(scope.href + '#lobby');
   }));
 });

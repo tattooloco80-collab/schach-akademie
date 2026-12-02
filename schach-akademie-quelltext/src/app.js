@@ -1127,4 +1127,5 @@ function settingsScreen() {
 }
 
 window.__app = { LESSONS, repeatScreen, repQueue, sqXY: (q) => window.__board && window.__board.sqXY(q), analysisScreen, home, gameScreen, lessonScreen, learnHome, trainHome, puzzleScreen, settings };
-hasSession() ? setupMultiplayer() : home();
+// Start immer auf der Startseite. Nur nach Tippen auf eine Handy-Benachrichtigung (#lobby) direkt in die Familien-Lobby.
+if (location.hash === '#lobby') { history.replaceState(null, '', location.pathname + location.search); hasSession() ? setupMultiplayer() : home(); } else home();
