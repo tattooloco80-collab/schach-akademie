@@ -56,18 +56,18 @@ Falls eine Meldung erscheint:
 2. Das Handy fragt noch einmal nach. Tippe wieder auf **Erlauben**.
 
 Auf dem iPhone erscheint der Kasten nur, wenn du die App über das Symbol auf dem Home-Bildschirm gestartet hast (ab iOS 16.4).
+Hast du früher schon „Erlauben“ getippt, musst du nichts tun: Einmal die Lobby öffnen reicht.
 
 **So erfährst du, dass dich jemand herausfordert:**
 - **Die App ist offen (egal welche Seite):**
   - Oben erscheint „… fordert dich heraus!“.
   - Es klingelt kurz und das Handy vibriert.
   - Tippe auf **Annehmen**, **Ablehnen** oder **Später**.
-- **Die App liegt im Hintergrund** (z. B. kurz in WhatsApp gewechselt):
-  - Du bekommst eine normale Handy-Benachrichtigung, solange das Handy die App noch nicht schlafen gelegt hat.
-  - Bei Android und am PC klappt das meist, beim iPhone oft nur kurze Zeit.
-- **Die App ist ganz geschlossen:** Dann kommt keine Nachricht.
-  - Dafür bräuchte man einen eigenen Server, und der kostet Geld.
-  - Tipp: kurz per WhatsApp fragen „Lust auf eine Partie?“, dann öffnen beide die App.
+- **Die App liegt im Hintergrund oder ist ganz geschlossen:**
+  - Du bekommst eine normale Handy-Benachrichtigung, wie bei WhatsApp.
+  - Tippst du darauf, öffnet sich die App. Die Herausforderung steht dann in der Lobby: ✅ zum Annehmen.
+  - Voraussetzung: Du hast einmal **Erlauben** getippt und danach einmal die Lobby geöffnet.
+  - Ist das Handy aus oder ohne Internet, kommt die Meldung, sobald es wieder online ist (bis zu 15 Minuten lang).
 
 Wer herausfordert, bekommt ebenfalls Bescheid, wenn der andere angenommen hat: „… hat angenommen“ → **Zur Partie**.
 

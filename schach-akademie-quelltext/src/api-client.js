@@ -21,7 +21,7 @@ const EMU = (() => {
   } catch (e) { return false; }
 })();
 // Push-Server (Cloudflare Worker, siehe push-server/). Leer = echte Push-Nachrichten aus.
-const PUSH_URL = EMU ? 'http://127.0.0.1:8787' : '';
+const PUSH_URL = EMU ? 'http://127.0.0.1:8787' : 'https://schach-push.schach-akademie-push.workers.dev';
 const DB = EMU ?'http://127.0.0.1:9000' : FIREBASE.db;
 const AUTH_URL = EMU ? 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1' : 'https://identitytoolkit.googleapis.com/v1';
 const TOKEN_URL = EMU ? 'http://127.0.0.1:9099/securetoken.googleapis.com/v1' : 'https://securetoken.googleapis.com/v1';

@@ -141,3 +141,13 @@ Bens Auftrag: „Ja, bauen“ (Cloudflare-Lösung, kostenlos). Stand: lokal fert
 - **Nicht getestet:** echte Handys (FCM/Android, Apple/iOS) und das echte Cloudflare-Konto.
 - **Ben:** Schritte in `PUSH-EINRICHTEN-ANLEITUNG.md` (Regeln veröffentlichen, Cloudflare-Konto, `push-server/PUSH-EINRICHTEN.bat`).
   - Danach setzt Claude `PUSH_URL`, baut die App und lädt sie nach Bens Zustimmung hoch.
+- **Update, gleicher Abend: live eingerichtet.**
+  - Firebase-Regeln mit dem Knoten `push` veröffentlicht. Bens Zustimmung lag vor; vorher wurde verglichen, dass die Live-Regel inhaltlich gleich `database.rules.json` ohne `push` war.
+  - Cloudflare-Konto von Ben. Wrangler-Login nur mit den Rechten `account:read user:read workers:write workers_scripts:write`; Ben hat selbst autorisiert.
+  - Worker `schach-push` läuft unter `https://schach-push.schach-akademie-push.workers.dev`.
+  - Die VAPID-Schlüssel sind nur als Cloudflare-Secrets hinterlegt.
+  - Live geprüft:
+    - `/vapid` antwortet.
+    - CORS nur für die GitHub-Pages-Herkunft.
+    - Ein gefälschtes Token wird vom echten Firebase mit 403 abgewiesen.
+  - `PUSH_URL` ist gesetzt. Die Anleitungen (Handy und A4) sind angepasst.
