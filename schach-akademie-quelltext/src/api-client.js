@@ -11,6 +11,7 @@ const FIREBASE = {
 const ONLINE_MS = 90000;
 const CHALLENGE_MS = 10 * 60000;
 const AUTH_KEY = 'sa_mpAuth:' + FIREBASE.ns;
+const FAMILY_MAIL_SUFFIX = '@familie.schach-akademie.invalid';
 
 // Nur für lokale Tests: Firebase-Emulator statt Live-Datenbank.
 // Aktiv ausschließlich auf localhost/127.0.0.1 und nur, wenn localStorage 'schachEmulator' = 'an' gesetzt ist.
@@ -39,10 +40,10 @@ async function timed(url, opts = {}, ms = 8000) {
 }
 
 const AUTH_ERRORS = {
-  INVALID_LOGIN_CREDENTIALS: 'E-Mail oder Passwort falsch',
-  INVALID_PASSWORD: 'E-Mail oder Passwort falsch',
-  EMAIL_NOT_FOUND: 'E-Mail oder Passwort falsch',
-  INVALID_EMAIL: 'Bitte eine gültige E-Mail-Adresse eingeben',
+  INVALID_LOGIN_CREDENTIALS: 'Spielername oder Passwort falsch',
+  INVALID_PASSWORD: 'Spielername oder Passwort falsch',
+  EMAIL_NOT_FOUND: 'Spielername oder Passwort falsch',
+  INVALID_EMAIL: 'Bitte prüfe deinen Spielernamen',
   USER_DISABLED: 'Dieses Konto ist gesperrt',
   TOO_MANY_ATTEMPTS_TRY_LATER: 'Zu viele Versuche – bitte später noch einmal',
   MISSING_PASSWORD: 'Bitte Passwort eingeben',
@@ -84,7 +85,8 @@ async function loadProfile() {
   const uid = session.uid;
   let p = await db('GET', `players/${uid}`);
   if (!p) {
-    const nick = (session.email || 'Spieler').split('@')[0].slice(0, 30) || 'Spieler';
+    const localName = (session.email || 'Spieler').split('@')[0].slice(0, 30) || 'Spieler';
+    const nick = session.email?.endsWith(FAMILY_MAIL_SUFFIX) ? localName[0].toUpperCase() + localName.slice(1) : localName;
     p = { nickname: nick, elo: 1200, lastSeen: Date.now() };
     await db('PUT', `players/${uid}`, p);
   }
@@ -95,11 +97,13 @@ async function loadProfile() {
 export const hasSession = () => !!session;
 export const usesEmulator = () => EMU;
 
-export async function apiLogin(email, password) {
+export async function apiLogin(playerName, password) {
+  const identifier = String(playerName || '').trim().toLowerCase();
+  const email = identifier.includes('@') ? identifier : identifier + FAMILY_MAIL_SUFFIX;
   try {
     const res = await timed(`${AUTH_URL}/accounts:signInWithPassword?key=${FIREBASE.apiKey}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: String(email || '').trim(), password: String(password || ''), returnSecureToken: true }),
+      body: JSON.stringify({ email, password: String(password || ''), returnSecureToken: true }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {

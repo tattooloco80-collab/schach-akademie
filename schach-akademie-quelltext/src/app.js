@@ -164,8 +164,8 @@ async function setupMultiplayer() {
 function multiplayerLogin(message = '') {
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Familien-Lobby</h2><span></span></header><form class="pad mp-login">
     <p style="margin:16px 0 8px;">Melde dich mit deinem Familienkonto an.</p>
-    <label for="mp-email" style="display:block;margin-top:12px;">E-Mail</label>
-    <input id="mp-email" type="email" autocomplete="username" autocapitalize="off" spellcheck="false" required style="width:100%;padding:10px;border:1px solid #666;border-radius:4px;box-sizing:border-box;">
+    <label for="mp-player" style="display:block;margin-top:12px;">Spielername</label>
+    <input id="mp-player" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="100" required style="width:100%;padding:10px;border:1px solid #666;border-radius:4px;box-sizing:border-box;">
     <label for="mp-pass" style="display:block;margin-top:12px;">Passwort</label>
     <input id="mp-pass" type="password" autocomplete="current-password" required style="width:100%;padding:10px;border:1px solid #666;border-radius:4px;box-sizing:border-box;">
     <p class="net" role="status" style="min-height:1.4em;margin:12px 0;color:#b33;">${esc(message || '')}</p>
@@ -182,7 +182,7 @@ function multiplayerLogin(message = '') {
     const btn = $('button[type=submit]', el);
     if (btn.disabled) return;
     btn.disabled = true; $('.net', el).textContent = 'Verbinde …';
-    const result = await apiLogin($('#mp-email', el).value, $('#mp-pass', el).value);
+    const result = await apiLogin($('#mp-player', el).value, $('#mp-pass', el).value);
     btn.disabled = false;
     if (!el.isConnected) return;
     if (result.error) { $('.net', el).textContent = result.error; return; }
