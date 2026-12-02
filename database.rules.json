@@ -20,6 +20,21 @@
       }
     },
 
+    "push": {
+      "$uid": {
+        ".read": "auth != null && root.child('allowed').child(auth.uid).val() === true",
+        ".write": "auth != null && auth.uid === $uid && root.child('allowed').child(auth.uid).val() === true",
+        "$device": {
+          ".validate": "$device.matches(/^[A-Za-z0-9_-]{8,40}$/) && newData.hasChildren(['endpoint', 'p256dh', 'auth', 'updatedAt'])",
+          "endpoint": { ".validate": "newData.isString() && newData.val().beginsWith('https://') && newData.val().length <= 1000" },
+          "p256dh": { ".validate": "newData.isString() && newData.val().length <= 200" },
+          "auth": { ".validate": "newData.isString() && newData.val().length <= 50" },
+          "updatedAt": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
     "challenges": {
       ".read": "auth != null && root.child('allowed').child(auth.uid).val() === true",
       "$id": {

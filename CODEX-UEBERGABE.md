@@ -109,3 +109,35 @@ Bens Frage (bei Codex wegen Nutzungslimit offen geblieben): „Bekommen wir Bena
   - echte Handys
 - **Hinweis:** Beim Test wurde einmal versehentlich eine Anmeldung mit dem Testnamen `carina` gegen das Live-Auth-Projekt geschickt, bevor der Emulatormodus aktiv war. Das Ergebnis war „Spielername oder Passwort falsch“; es wurde nichts geschrieben.
 - **Commits:** `master` lokal, nicht gepusht.
+
+## 8. Nachtrag 02.12.2026, später: Echte Push-Nachrichten (auch bei geschlossener App)
+
+Bens Auftrag: „Ja, bauen“ (Cloudflare-Lösung, kostenlos). Stand: lokal fertig und getestet, **noch nicht aktiv**. `PUSH_URL` in `api-client.js` ist leer, solange Ben den Worker nicht eingerichtet hat.
+
+- **`push-server/worker.js`** (Cloudflare Worker, Gratis-Tarif):
+  - `GET /vapid` liefert den öffentlichen Schlüssel.
+  - `POST /notify {type:'challenge'|'accepted', challengeId}` mit `Authorization: Bearer <Firebase-ID-Token>`.
+  - Der Worker hat keinen eigenen Datenbankzugang und speichert nichts. Er liest `challenges/<id>` und `push/<ziel>` mit dem Token des Absenders. Firebase prüft dabei Signatur und `allowed`.
+  - Der Worker prüft zusätzlich die Rolle (`from` bzw. `to`), den Status und ein Alter unter 15 Minuten.
+  - Push nur an bekannte Push-Dienste (FCM, Apple, Mozilla, WNS).
+  - Verschlüsselung aes128gcm (RFC 8291), VAPID ES256 (RFC 8292), nur WebCrypto.
+- **Regeln:** neuer Knoten `push/$uid/$device` mit `{endpoint (https), p256dh, auth, updatedAt}`.
+  - Lesen dürfen alle freigegebenen Konten; der öffentliche Push-Endpunkt nützt ohne den privaten VAPID-Schlüssel nichts.
+  - Schreiben darf nur der Eigentümer.
+- **Client:**
+  - `apiEnsurePush()` läuft bei jedem Lobby-Besuch, wenn die Erlaubnis vorliegt. Neues Abo, wenn sich der Schlüssel ändert; geschrieben wird nur bei Änderung.
+  - `pushTrigger` nach dem Senden und nach dem Annehmen.
+  - Beim Abmelden wird das Gerät gelöscht.
+  - `sw.template.js` hat einen `push`-Handler mit `showNotification`; das Tag passt zum In-App-Tag, sodass keine doppelte Meldung entsteht.
+- **Tests:**
+  - `node test/rules.emulator.mjs`: 62/62.
+  - `push-server/test-push.mjs`: 23/23. Schein-Push-Dienst, unabhängig entschlüsselt mit `http_ece`, VAPID-Signatur geprüft, Angriffsfälle ohne Versand.
+    - Einschränkung: Der Emulator prüft keine Token-Signaturen; der Fall „gefälschtes Token“ ist erst live aussagekräftig.
+  - Browser-Test mit zwei Edge-Instanzen (Playwright), Datenbank und Anmeldung im Emulator, echter WNS-Push:
+    - Carinas App geschlossen → Meldung nach ~1 s.
+    - Annahme → Meldung bei Ben nach ~1 s.
+    - Bestanden mit dem Worker in Node und in `wrangler dev` (workerd).
+  - `validate` 83/0, `perft` ok, `wrangler deploy --dry-run` ok.
+- **Nicht getestet:** echte Handys (FCM/Android, Apple/iOS) und das echte Cloudflare-Konto.
+- **Ben:** Schritte in `PUSH-EINRICHTEN-ANLEITUNG.md` (Regeln veröffentlichen, Cloudflare-Konto, `push-server/PUSH-EINRICHTEN.bat`).
+  - Danach setzt Claude `PUSH_URL`, baut die App und lädt sie nach Bens Zustimmung hoch.

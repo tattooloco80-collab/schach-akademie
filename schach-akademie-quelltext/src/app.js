@@ -7,7 +7,7 @@ import { Board2D } from './board2d.js';
 import { BoardView } from './boardview.js';
 import KNIGHT from './knight.svg';
 import { store, deSan, GLYPH, moveSpoken, tick, listenOnce, parseVoiceMove, getSample, getDictation, addDebugLog, getDebugLogs } from './util.js';
-import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser } from './api-client.js';
+import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser, apiEnsurePush, pushAvailable } from './api-client.js';
 
 /* global __WORKER_SRC__ */
 const app = document.getElementById('app');
@@ -153,7 +153,8 @@ const mpUser = () => store.get('multiplayerUser', null);
 
 /* ───── Benachrichtigung bei Herausforderungen ─────
    Kostenlos und ohne Server: Solange die App offen ist (egal auf welcher Seite), fragt sie alle 10 s nach,
-   im Hintergrund höchstens alle 30 s. Ist die App ganz geschlossen, kann ohne Server keine Nachricht ankommen.
+   im Hintergrund höchstens alle 30 s. Bei ganz geschlossener App hilft nur der Push-Server (push-server/, Cloudflare),
+   sobald PUSH_URL in api-client.js gesetzt ist.
    In Lobby und Online-Partie ruht der Wächter, weil diese Seiten selbst abfragen. */
 let mpScreen = false, banner = null, watchBusy = false, lastWatch = 0;
 const alerted = new Set();
@@ -272,7 +273,7 @@ function multiplayerLobby() {
 
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Multiplayer</h2><button class="btn mini" data-a="profile">👤</button></header><div class="pad">
     <div class="opt" style="display:flex;justify-content:space-between;align-items:center;"><div><b>Du: ${esc(user.nickname)}</b><p>Elo: ${user.elo}</p></div><button class="btn" data-a="rename" style="margin-left:12px;">✏️ Ändern</button></div>
-    <div class="opt notify" hidden><b>🔔 Benachrichtigungen</b><p style="margin:4px 0 8px;">Meldung, wenn dich jemand herausfordert, während die App im Hintergrund offen ist.</p><button class="btn wide" data-a="notify">Erlauben</button></div>
+    <div class="opt notify" hidden><b>🔔 Benachrichtigungen</b><p style="margin:4px 0 8px;">${pushAvailable() ? 'Meldung aufs Handy, wenn dich jemand herausfordert – auch wenn die App geschlossen ist.' : 'Meldung, wenn dich jemand herausfordert, während die App im Hintergrund offen ist.'}</p><button class="btn wide" data-a="notify">Erlauben</button></div>
     <div class="opt resume" hidden><b>Laufende Partie</b><button class="btn pri wide" data-a="resume" style="margin-top:8px;"></button></div>
     <div class="opt"><b class="pcount">Online</b></div>
     <div class="plist" style="max-height:300px;overflow-y:auto;border:1px solid #444;border-radius:4px;padding:8px;"><i>⏳ Lade Spieler …</i></div>
@@ -355,6 +356,7 @@ function multiplayerLobby() {
     if (a === 'notify') {
       const p = await Notification.requestPermission().catch(() => 'denied');
       $('.notify', el).hidden = true;
+      if (p === 'granted') apiEnsurePush();
       return toast(p === 'granted' ? '🔔 Benachrichtigungen sind an' : 'Ohne Erlaubnis gibt es nur Ton und Vibration, solange die App offen ist', 3500);
     }
     if (a === 'challenge') {
@@ -378,6 +380,7 @@ function multiplayerLobby() {
   show(el, { cleanup: () => { alive = false; mpScreen = false; clearInterval(timer); } });
   mpScreen = true; closeBanner();
   if (canNotify() && Notification.permission === 'default') $('.notify', el).hidden = false;
+  apiEnsurePush(); // Gerät für echte Push-Nachrichten anmelden (nur mit Erlaubnis, sonst passiert nichts)
   checkResume();
   refresh();
   timer = setInterval(refresh, 2000);

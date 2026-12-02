@@ -2,7 +2,7 @@
 // Startseite: zuerst aus dem Netz (immer aktuell), ohne Netz aus dem Speicher. Icons: aus dem Speicher.
 // Firebase-Anfragen laufen an anderen Server und werden nicht angefasst.
 const prefix = 'schach-akademie-';
-const cacheName = prefix + 'da4f8f1015f66b34';
+const cacheName = prefix + '0740047e6e0ebab5';
 const scope = new URL(self.registration.scope);
 const url = (path) => new URL(path, scope).href;
 const shell = url('index.html');
@@ -34,6 +34,16 @@ self.addEventListener('fetch', (event) => {
   } else if (assets.includes(req.url)) {
     event.respondWith(caches.match(req, { cacheName }).then((cached) => cached || fetch(req)));
   }
+});
+
+// Echte Push-Nachricht vom Push-Server (kommt auch, wenn die App geschlossen ist).
+self.addEventListener('push', (event) => {
+  let msg = {};
+  try { msg = event.data ? event.data.json() : {}; } catch (e) {}
+  event.waitUntil(self.registration.showNotification(msg.title || '♟ Schach-Akademie', {
+    body: msg.body || 'Neuigkeit in der Familien-Lobby', tag: msg.tag || 'schach', renotify: true,
+    icon: url('icon-192.png'), badge: url('icon-192.png'), vibrate: [200, 100, 200],
+  }));
 });
 
 // Tippen auf eine Benachrichtigung (z. B. „… fordert dich heraus“) holt die App nach vorn oder öffnet sie.

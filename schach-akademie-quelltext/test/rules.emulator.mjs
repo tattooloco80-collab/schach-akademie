@@ -103,5 +103,18 @@ console.log('\n— Elo —');
 await expect('Ben schreibt eigene Elo', 'erlaubt', ben, 'PUT', `players/${ben.uid}/elo`, 1216);
 await expect('Ben schreibt Elo außerhalb 100–3000', 'verboten', ben, 'PUT', `players/${ben.uid}/elo`, 5000);
 
+console.log('\n— Push-Anmeldungen —');
+const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'BPk', auth: 'xyz', updatedAt: now };
+await expect('Ben speichert eigenes Gerät', 'erlaubt', ben, 'PUT', `push/${ben.uid}/geraet0001`, sub);
+await expect('Ben schreibt Gerät bei Carina', 'verboten', ben, 'PUT', `push/${carina.uid}/geraet0001`, sub);
+await expect('Ben: Adresse ohne https', 'verboten', ben, 'PUT', `push/${ben.uid}/geraet0002`, { ...sub, endpoint: 'http://evil.test/x' });
+await expect('Ben: Zusatzfeld', 'verboten', ben, 'PUT', `push/${ben.uid}/geraet0002`, { ...sub, extra: 1 });
+await expect('Ben: ungültiger Geräteschlüssel', 'verboten', ben, 'PUT', `push/${ben.uid}/x`, sub);
+await expect('Carina liest Bens Geräte (für Push-Server)', 'erlaubt', carina, 'GET', `push/${ben.uid}`);
+await expect('fremdes Konto liest Bens Geräte', 'verboten', fremd, 'GET', `push/${ben.uid}`);
+await expect('ohne Anmeldung lesen', 'verboten', null, 'GET', `push/${ben.uid}`);
+await expect('fremdes Konto speichert eigenes Gerät', 'verboten', fremd, 'PUT', `push/${fremd.uid}/geraet0001`, sub);
+await expect('Ben löscht eigenes Gerät', 'erlaubt', ben, 'DELETE', `push/${ben.uid}/geraet0001`);
+
 console.log(`\nErgebnis: ${pass} bestanden, ${failed} fehlgeschlagen`);
 process.exit(failed ? 1 : 0);

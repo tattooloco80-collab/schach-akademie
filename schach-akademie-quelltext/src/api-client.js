@@ -20,7 +20,9 @@ const EMU = (() => {
     return ['localhost', '127.0.0.1'].includes(location.hostname) && localStorage.getItem('schachEmulator') === 'an';
   } catch (e) { return false; }
 })();
-const DB = EMU ? 'http://127.0.0.1:9000' : FIREBASE.db;
+// Push-Server (Cloudflare Worker, siehe push-server/). Leer = echte Push-Nachrichten aus.
+const PUSH_URL = EMU ? 'http://127.0.0.1:8787' : '';
+const DB = EMU ?'http://127.0.0.1:9000' : FIREBASE.db;
 const AUTH_URL = EMU ? 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1' : 'https://identitytoolkit.googleapis.com/v1';
 const TOKEN_URL = EMU ? 'http://127.0.0.1:9099/securetoken.googleapis.com/v1' : 'https://securetoken.googleapis.com/v1';
 
@@ -130,6 +132,12 @@ export async function apiResume() {
 
 export async function apiLogout() {
   try { if (currentUser) await db('PUT', `players/${currentUser.uid}/lastSeen`, 0); } catch (e) {}
+  // Nach dem Abmelden keine Push-Nachrichten mehr an dieses Gerät.
+  try {
+    const device = localStorage.getItem('sa_pushDevice');
+    if (currentUser && device) await db('DELETE', `push/${currentUser.uid}/${device}`);
+    localStorage.removeItem('sa_pushSaved');
+  } catch (e) {}
   currentUser = null;
   saveSession(null);
 }
@@ -184,6 +192,7 @@ export async function apiSendChallenge(opponentUid, opponentNickname) {
       from: me.uid, fromNickname: me.nickname, to: opponentUid, toNickname: opponentNickname,
       status: 'pending', createdAt: Date.now(),
     });
+    pushTrigger('challenge', r.name);
     return { success: true, challengeId: r.name };
   } catch (e) { return fail(e, 'Senden fehlgeschlagen'); }
 }
@@ -202,6 +211,7 @@ export async function apiAcceptChallenge(challengeId) {
       createdAt: Date.now(), ply: 0, challengeId,
     });
     await db('PATCH', `challenges/${challengeId}`, { gameId: g.name, status: 'accepted' });
+    pushTrigger('accepted', challengeId);
     return { success: true, gameId: g.name, opponent: c.fromNickname, oppElo };
   } catch (e) { return fail(e, 'Annehmen fehlgeschlagen'); }
 }
@@ -261,3 +271,47 @@ export async function apiUpdateElo(oppElo, score) {
 }
 
 export const getCurrentUser = () => currentUser;
+
+// ---------- Echte Push-Nachrichten (auch bei geschlossener App) ----------
+
+export const pushAvailable = () => !!PUSH_URL;
+
+// Bittet den Push-Server, dem anderen Handy Bescheid zu geben. Fehler stören das Spiel nicht.
+function pushTrigger(type, challengeId) {
+  if (!PUSH_URL) return;
+  freshToken().then((token) => timed(`${PUSH_URL}/notify`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type, challengeId }),
+  })).catch(() => {});
+}
+
+const b64uToBytes = (s) => {
+  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+};
+const bytesToB64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// Meldet dieses Gerät beim Push-Dienst an und speichert die Anmeldung unter push/<uid>/<gerät>.
+// Läuft bei jedem Lobby-Besuch; schreibt nur, wenn sich etwas geändert hat.
+export async function apiEnsurePush() {
+  const me = currentUser;
+  if (!PUSH_URL || !me || !('serviceWorker' in navigator) || !('PushManager' in window)) return { skipped: true };
+  if (!('Notification' in window) || Notification.permission !== 'granted') return { skipped: true };
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const { publicKey } = await (await timed(`${PUSH_URL}/vapid`)).json();
+    let sub = await reg.pushManager.getSubscription();
+    const currentKey = sub && sub.options && sub.options.applicationServerKey ? bytesToB64u(sub.options.applicationServerKey) : null;
+    if (sub && currentKey && currentKey !== publicKey) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(publicKey) });
+    const k = sub.toJSON().keys || {};
+    let device = localStorage.getItem('sa_pushDevice');
+    if (!device) { device = bytesToB64u(crypto.getRandomValues(new Uint8Array(12))); localStorage.setItem('sa_pushDevice', device); }
+    const mark = me.uid + '|' + sub.endpoint;
+    if (localStorage.getItem('sa_pushSaved') !== mark) {
+      await db('PUT', `push/${me.uid}/${device}`, { endpoint: sub.endpoint, p256dh: k.p256dh, auth: k.auth, updatedAt: Date.now() });
+      localStorage.setItem('sa_pushSaved', mark);
+    }
+    return { success: true };
+  } catch (e) { return { error: String(e && e.message || e) }; }
+}

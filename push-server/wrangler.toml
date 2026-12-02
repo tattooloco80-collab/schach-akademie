@@ -1,0 +1,12 @@
+# Cloudflare-Einstellungen für den Push-Server der Schach-Akademie (Gratis-Tarif).
+# Die beiden Push-Schlüssel (VAPID_PUBLIC, VAPID_PRIVATE) liegen NICHT hier,
+# sondern werden von einrichten.mjs als geheime Werte direkt bei Cloudflare hinterlegt.
+name = "schach-push"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[vars]
+DB_URL = "https://schach-akademie-familie-default-rtdb.europe-west1.firebasedatabase.app"
+VAPID_SUBJECT = "https://tattooloco80-collab.github.io/schach-akademie/"
+ALLOWED_ORIGINS = "https://tattooloco80-collab.github.io"

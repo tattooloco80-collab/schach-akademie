@@ -36,6 +36,16 @@ self.addEventListener('fetch', (event) => {
   }
 });
 
+// Echte Push-Nachricht vom Push-Server (kommt auch, wenn die App geschlossen ist).
+self.addEventListener('push', (event) => {
+  let msg = {};
+  try { msg = event.data ? event.data.json() : {}; } catch (e) {}
+  event.waitUntil(self.registration.showNotification(msg.title || '♟ Schach-Akademie', {
+    body: msg.body || 'Neuigkeit in der Familien-Lobby', tag: msg.tag || 'schach', renotify: true,
+    icon: url('icon-192.png'), badge: url('icon-192.png'), vibrate: [200, 100, 200],
+  }));
+});
+
 // Tippen auf eine Benachrichtigung (z. B. „… fordert dich heraus“) holt die App nach vorn oder öffnet sie.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
