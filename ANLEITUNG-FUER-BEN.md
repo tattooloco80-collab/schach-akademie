@@ -38,6 +38,14 @@ Siehst du dort einen Schlüssel, den du nicht selbst angelegt hast: löschen.
   (zwei Test-Spieler: anmelden, herausfordern, annehmen, Züge hin und her, aufgeben, Elo – alles ok;
   Testdaten danach gelöscht).
 - „Zum Home-Bildschirm“ auf dem iPhone ist jetzt vorbereitet (Manifest eingebunden).
+- Neu (zweite Runde, Ideen aus Mikas Fassung übernommen):
+  - Eine Online-Partie lässt sich nach dem Neuladen oder einem Verbindungsabbruch in der Lobby mit „Fortsetzen“ weiterspielen.
+  - Der Zurück-Knopf zählt nicht mehr als Aufgabe. Aufgeben geht nur noch über 🏳.
+  - Die Elo wird pro Partie nur einmal gewertet.
+  - Die App startet nach dem ersten Besuch auch ohne Internet (Lernen und Spiel gegen den Computer).
+  - Es gibt keine Abfragen mehr, solange die App im Hintergrund ist (spart Datenvolumen).
+  - Getestet mit zwei Test-Spielern, Testdaten danach gelöscht.
+- Entscheidung: Weitergeführt wird diese GitHub-Fassung (kostenlos). Mikas Fassung mit Cloud Run bräuchte ein Bezahlkonto bei Google.
 - Server-Ordner und alle Startdateien für Railway/Vercel/Render, die Geld kosten könnten,
   liegen jetzt im Ordner `schach-archiv-nicht-benutzen` auf dem Desktop (nicht gelöscht).
 - Kosten: Mit GitHub Pages und Firebase im Gratis-Tarif (ohne Kreditkarte) bleibt alles kostenlos.
