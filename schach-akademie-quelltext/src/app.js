@@ -289,12 +289,13 @@ function multiplayerLobby() {
     const s = JSON.stringify([st.players, st.challenges]);
     if (s === sig) return;
     sig = s;
-    $('.pcount', el).textContent = `Online (${st.players.length})`;
+    const on = st.players.filter((p) => p.online).length;
+    $('.pcount', el).textContent = pushAvailable() ? `Familie (${on} online)` : `Online (${st.players.length})`;
     $('.plist', el).innerHTML = st.players.length ? st.players.map((p) => `
       <div style="padding:8px;border-bottom:1px solid #333;display:flex;justify-content:space-between;align-items:center;">
-        <span>${esc(p.nickname)} (${p.elo} Elo)</span>
-        <button class="btn" data-pid="${esc(p.uid)}" data-pname="${esc(p.nickname)}" data-a="challenge">Fordern</button>
-      </div>`).join('') : '<i>Noch niemand online. Sobald ein Mitspieler die Multiplayer-Lobby öffnet, erscheint er hier.</i>';
+        <span>${p.online ? '🟢' : '⚪'} ${esc(p.nickname)} (${p.elo} Elo)${p.online ? '' : '<br><small style="color:#999;">nicht online – bekommt eine Handy-Meldung</small>'}</span>
+        <button class="btn" data-pid="${esc(p.uid)}" data-pname="${esc(p.nickname)}" data-on="${p.online ? 1 : 0}" data-a="challenge">Fordern</button>
+      </div>`).join('') : (pushAvailable() ? '<i>Noch kein anderes Familienmitglied angemeldet.</i>' : '<i>Noch niemand online. Sobald ein Mitspieler die Multiplayer-Lobby öffnet, erscheint er hier.</i>');
     const cbox = $('.cbox', el);
     cbox.style.display = st.challenges.length ? '' : 'none';
     $('.clist', cbox).innerHTML = st.challenges.map((c) => `
@@ -363,7 +364,7 @@ function multiplayerLobby() {
       b.disabled = true;
       const r = await apiSendChallenge(b.dataset.pid, b.dataset.pname);
       b.disabled = false;
-      toast(r.error ? '❌ ' + r.error : '✅ Herausforderung an ' + b.dataset.pname + ' gesendet – warte auf Antwort', 3500);
+      toast(r.error ? '❌ ' + r.error : b.dataset.on === '1' ? '✅ Herausforderung an ' + b.dataset.pname + ' gesendet – warte auf Antwort' : '✅ ' + b.dataset.pname + ' bekommt eine Meldung aufs Handy (10 Min. gültig). Du wirst benachrichtigt, wenn angenommen wird.', 5000);
     } else if (a === 'accept') {
       if (entering) return;
       entering = true;

@@ -163,9 +163,12 @@ export async function apiLobbyState() {
       db('GET', 'challenges'),
       db('PUT', `players/${me.uid}/lastSeen`, now),
     ]);
+    // Mit Push-Server ist die ganze Familie herausforderbar (Offline-Mitglieder bekommen eine Handy-Meldung),
+    // ohne Push-Server nur, wer gerade online ist.
     const list = Object.entries(players || {})
-      .filter(([uid, p]) => uid !== me.uid && p && now - (p.lastSeen || 0) < ONLINE_MS)
-      .map(([uid, p]) => ({ uid, nickname: p.nickname, elo: p.elo || 1200 }));
+      .filter(([uid, p]) => uid !== me.uid && p && (PUSH_URL || now - (p.lastSeen || 0) < ONLINE_MS))
+      .map(([uid, p]) => ({ uid, nickname: p.nickname, elo: p.elo || 1200, online: now - (p.lastSeen || 0) < ONLINE_MS }))
+      .sort((a, b) => (b.online - a.online) || String(a.nickname).localeCompare(String(b.nickname)));
     const incoming = []; let started = null;
     for (const [id, c] of Object.entries(challenges || {})) {
       if (!c) continue;
