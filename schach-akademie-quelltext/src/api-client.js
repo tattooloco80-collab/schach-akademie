@@ -169,16 +169,17 @@ export async function apiLobbyState() {
       .filter(([uid, p]) => uid !== me.uid && p && (PUSH_URL || now - (p.lastSeen || 0) < ONLINE_MS))
       .map(([uid, p]) => ({ uid, nickname: p.nickname, elo: p.elo || 1200, online: now - (p.lastSeen || 0) < ONLINE_MS }))
       .sort((a, b) => (b.online - a.online) || String(a.nickname).localeCompare(String(b.nickname)));
-    const incoming = []; let started = null;
+    const incoming = [], outgoing = []; let started = null;
     for (const [id, c] of Object.entries(challenges || {})) {
       if (!c) continue;
       const age = now - (c.createdAt || 0);
       if (c.to === me.uid && c.status === 'pending' && age < CHALLENGE_MS) incoming.push({ id, ...c });
+      if (c.from === me.uid && c.status === 'pending' && age < CHALLENGE_MS) outgoing.push({ id, to: c.to });
       if (c.from === me.uid && c.status === 'accepted' && c.gameId && !c.seen && age < 6 * CHALLENGE_MS && !started) started = { id, gameId: c.gameId, opponent: c.toNickname };
       if (age > 3600000 && (c.from === me.uid || c.to === me.uid)) db('DELETE', `challenges/${id}`).catch(() => {});
     }
     if (players && players[me.uid]) currentUser = { ...me, nickname: players[me.uid].nickname, elo: players[me.uid].elo || me.elo };
-    return { players: list, challenges: incoming, started, user: currentUser };
+    return { players: list, challenges: incoming, outgoing, started, user: currentUser };
   } catch (e) { return fail(e, 'Keine Verbindung'); }
 }
 
@@ -205,7 +206,8 @@ export async function apiAcceptChallenge(challengeId) {
   if (!me) return { error: 'Nicht angemeldet' };
   try {
     const c = await db('GET', `challenges/${challengeId}`);
-    if (!c || c.status !== 'pending') return { error: 'Herausforderung nicht mehr verfügbar' };
+    if (!c) return { error: 'Die Herausforderung wurde zurückgezogen' };
+    if (c.status !== 'pending') return { error: 'Herausforderung nicht mehr verfügbar' };
     const opp = await db('GET', `players/${c.from}`);
     const oppElo = (opp && opp.elo) || 1200;
     const g = await db('POST', 'games', {
@@ -217,6 +219,17 @@ export async function apiAcceptChallenge(challengeId) {
     pushTrigger('accepted', challengeId);
     return { success: true, gameId: g.name, opponent: c.fromNickname, oppElo };
   } catch (e) { return fail(e, 'Annehmen fehlgeschlagen'); }
+}
+
+// Eigene, noch nicht angenommene Herausforderung zurückziehen (löschen; Regeln erlauben das Absender und Empfänger).
+export async function apiWithdrawChallenge(challengeId) {
+  try {
+    const c = await db('GET', `challenges/${challengeId}`);
+    if (!c) return { success: true };
+    if (c.status !== 'pending') return { error: 'Schon angenommen – die Partie läuft' };
+    await db('DELETE', `challenges/${challengeId}`);
+    return { success: true };
+  } catch (e) { return fail(e, 'Zurückziehen fehlgeschlagen'); }
 }
 
 export async function apiDeclineChallenge(challengeId) {

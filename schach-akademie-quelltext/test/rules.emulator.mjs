@@ -116,5 +116,12 @@ await expect('ohne Anmeldung lesen', 'verboten', null, 'GET', `push/${ben.uid}`)
 await expect('fremdes Konto speichert eigenes Gerät', 'verboten', fremd, 'PUT', `push/${fremd.uid}/geraet0001`, sub);
 await expect('Ben löscht eigenes Gerät', 'erlaubt', ben, 'DELETE', `push/${ben.uid}/geraet0001`);
 
+console.log('\n— Herausforderung zurückziehen —');
+const wc = await expect('Ben fordert Carina heraus', 'erlaubt', ben, 'POST', 'challenges', { from: ben.uid, fromNickname: 'Ben', to: carina.uid, toNickname: 'Carina', status: 'pending', createdAt: Date.now() });
+await expect('Oma löscht Bens Herausforderung', 'verboten', oma, 'DELETE', `challenges/${wc.data.name}`);
+await expect('fremdes Konto löscht sie', 'verboten', fremd, 'DELETE', `challenges/${wc.data.name}`);
+await expect('Ben zieht seine Herausforderung zurück', 'erlaubt', ben, 'DELETE', `challenges/${wc.data.name}`);
+await expect('Carina nimmt Zurückgezogene an (Status)', 'verboten', carina, 'PATCH', `challenges/${wc.data.name}`, { status: 'accepted' });
+
 console.log(`\nErgebnis: ${pass} bestanden, ${failed} fehlgeschlagen`);
 process.exit(failed ? 1 : 0);

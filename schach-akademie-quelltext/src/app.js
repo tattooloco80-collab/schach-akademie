@@ -7,7 +7,7 @@ import { Board2D } from './board2d.js';
 import { BoardView } from './boardview.js';
 import KNIGHT from './knight.svg';
 import { store, deSan, GLYPH, moveSpoken, tick, listenOnce, parseVoiceMove, getSample, getDictation, addDebugLog, getDebugLogs } from './util.js';
-import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser, apiEnsurePush, pushAvailable } from './api-client.js';
+import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser, apiEnsurePush, pushAvailable, apiWithdrawChallenge } from './api-client.js';
 
 /* global __WORKER_SRC__ */
 const app = document.getElementById('app');
@@ -286,16 +286,21 @@ function multiplayerLobby() {
     const net = $('.net', el);
     if (st.error) { net.textContent = '⚠️ ' + st.error + ' – versuche es weiter …'; return; }
     net.textContent = '';
-    const s = JSON.stringify([st.players, st.challenges]);
+    const s = JSON.stringify([st.players, st.challenges, st.outgoing]);
     if (s === sig) return;
     sig = s;
     const on = st.players.filter((p) => p.online).length;
     $('.pcount', el).textContent = pushAvailable() ? `Familie (${on} online)` : `Online (${st.players.length})`;
-    $('.plist', el).innerHTML = st.players.length ? st.players.map((p) => `
+    $('.plist', el).innerHTML = st.players.length ? st.players.map((p) => {
+      const out = (st.outgoing || []).find((o) => o.to === p.uid);
+      const note = out ? 'herausgefordert – wartet auf Antwort' : p.online ? '' : 'nicht online – bekommt eine Handy-Meldung';
+      return `
       <div style="padding:8px;border-bottom:1px solid #333;display:flex;justify-content:space-between;align-items:center;">
-        <span>${p.online ? '🟢' : '⚪'} ${esc(p.nickname)} (${p.elo} Elo)${p.online ? '' : '<br><small style="color:#999;">nicht online – bekommt eine Handy-Meldung</small>'}</span>
-        <button class="btn" data-pid="${esc(p.uid)}" data-pname="${esc(p.nickname)}" data-on="${p.online ? 1 : 0}" data-a="challenge">Fordern</button>
-      </div>`).join('') : (pushAvailable() ? '<i>Noch kein anderes Familienmitglied angemeldet.</i>' : '<i>Noch niemand online. Sobald ein Mitspieler die Multiplayer-Lobby öffnet, erscheint er hier.</i>');
+        <span>${p.online ? '🟢' : '⚪'} ${esc(p.nickname)} (${p.elo} Elo)${note ? `<br><small style="color:#999;">${note}</small>` : ''}</span>
+        ${out ? `<button class="btn" data-cid="${esc(out.id)}" data-pname="${esc(p.nickname)}" data-a="withdraw">Zurückziehen</button>`
+          : `<button class="btn" data-pid="${esc(p.uid)}" data-pname="${esc(p.nickname)}" data-on="${p.online ? 1 : 0}" data-a="challenge">Fordern</button>`}
+      </div>`;
+    }).join('') : (pushAvailable() ? '<i>Noch kein anderes Familienmitglied angemeldet.</i>' : '<i>Noch niemand online. Sobald ein Mitspieler die Multiplayer-Lobby öffnet, erscheint er hier.</i>');
     const cbox = $('.cbox', el);
     cbox.style.display = st.challenges.length ? '' : 'none';
     $('.clist', cbox).innerHTML = st.challenges.map((c) => `
@@ -371,6 +376,12 @@ function multiplayerLobby() {
       const r = await apiAcceptChallenge(b.dataset.cid);
       if (r.error) { entering = false; sig = ''; toast('❌ ' + r.error); return; }
       gameScreen({ mode: 'multiplayer', gameId: r.gameId, human: 'b', opponent: r.opponent });
+    } else if (a === 'withdraw') {
+      b.disabled = true;
+      const r = await apiWithdrawChallenge(b.dataset.cid);
+      toast(r.error ? '❌ ' + r.error : '↩️ Herausforderung an ' + b.dataset.pname + ' zurückgezogen', 3500);
+      sig = '';
+      refresh();
     } else if (a === 'decline') {
       await apiDeclineChallenge(b.dataset.cid);
       sig = '';
