@@ -85,6 +85,11 @@ export class Board3D {
     for (const ch of 'abcdefgh') mkLab(ch); for (const ch of '12345678') mkLab(ch);
     this.root = root;
   }
+  // Hintergrund um das Brett (heller/dunkler Modus)
+  setBackground(hex) {
+    if (!this.ok) return; this.scene.background = new Color(hex);
+    if (this.container) this.renderer.render(this.scene, this.camera);
+  }
   attach(el) {
     if (!this.ok) return; el.appendChild(this.canvas); this.container = el; this.resize();
   }

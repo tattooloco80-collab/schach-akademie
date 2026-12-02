@@ -148,3 +148,33 @@ header span{background:none}
 @media (prefers-reduced-motion:reduce){.shake .hand{animation:none}}
 /* Spielbrett mit Ablage für geschlagene Figuren über und unter dem Brett */
 .bwrap.tall{height:var(--bh,var(--bs))}
+
+/* ───── Knopf Heller/Dunkler Modus (Startseite) ───── */
+.themebtn{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);max-width:608px;margin:0 auto 34px;padding:12px 14px;border-radius:12px;color:var(--mu);font-size:15px;text-align:left}
+.themebtn:active{background:var(--p2)}
+.themebtn svg{flex:none}
+
+/* ───── Dunkler Modus (angelehnt an Nachtblau mit lila Leuchtrand) ───── */
+:root.dark{--bg:#0d1220;--p1:#151b29;--p2:#1e2534;--tx:#e7eaf1;--mu:#8c95a8;--ac:#d4ad2f;--ac2:#8f9bff;--ok:#34b779;--bad:#ef5a51;--ring:#8f9bff;--line:#252d3d;color-scheme:dark}
+:root.dark body{background:var(--bg)}
+:root.dark .cards .card{border-color:var(--line);background:linear-gradient(180deg,#171e2d,#131826)}
+:root.dark .cards .card.big{background:linear-gradient(90deg,#3b3216,#151b29);border-color:#4a3f1a}
+:root.dark .card,:root.dark header button,:root.dark .ctrls button,:root.dark .tabs button,:root.dark .seg,:root.dark .clk,:root.dark .coach,:root.dark .chips2 button,:root.dark .btn{box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 2px 8px rgba(0,0,0,.35)}
+:root.dark .seg{border:1px solid var(--line)}
+:root.dark .seg button.on{background:#232b3d;box-shadow:0 0 0 1px var(--ring) inset,0 0 12px rgba(143,155,255,.25)}
+:root.dark .chips2 button.cur{outline-color:var(--ring)}
+:root.dark .sw{background:#2b3346}
+:root.dark .bwrap{box-shadow:0 10px 30px rgba(0,0,0,.55)}
+:root.dark .mlist{box-shadow:none;border:1px solid var(--line)}
+:root.dark .askbox{background:#2a2410}
+:root.dark .done{background:#102619}
+:root.dark .vsel{border-color:var(--line)}
+:root.dark .modal,:root.dark .sheet{background:rgba(3,6,14,.65)}
+:root.dark .mbox,:root.dark .shin{border:1px solid var(--line);box-shadow:0 0 0 1px rgba(143,155,255,.12),0 20px 50px rgba(0,0,0,.6)}
+:root.dark .toast{background:#1e2534;border:1px solid var(--line)}
+:root.dark .mpban{background:#1a2131;border:1px solid var(--ring);box-shadow:0 0 18px rgba(143,155,255,.25),0 8px 28px rgba(0,0,0,.5)}
+:root.dark .q-inacc{color:#d9b23a}
+:root.dark .logo svg{box-shadow:0 8px 24px rgba(0,0,0,.55)}
+:root.dark .themebtn:active{background:var(--p2)}
+:root.dark input[type=text],:root.dark input[type=password]{background:var(--p2);color:var(--tx);border-color:var(--line)!important}
+:root.dark .plist,:root.dark .plist>div{border-color:var(--line)!important}

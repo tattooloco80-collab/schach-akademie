@@ -55,7 +55,17 @@ const engine = (() => {
 /* ───── 3D-Animation ───── */
 const b3 = webglSupported() ? new Board3D() : null;
 const has3d = () => !!(b3 && b3.ok);
-const mkBoard = (host, o) => (has3d() ? new BoardView(b3, host, o) : new Board2D(host, o));
+// Heller / dunkler Modus (Einstellung „dark“). Farben in style.css unter :root.dark.
+const ICON_SUN = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const ICON_MOON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>';
+function applyTheme() {
+  const dark = !!settings.dark;
+  document.documentElement.classList.toggle('dark', dark);
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', dark ? '#0d1220' : '#f3f3f1');
+  if (b3 && b3.ok) b3.setBackground(dark ? 0x161c2a : 0x5a606a);
+}
+applyTheme();
+const mkBoard = (host, o) =>(has3d() ? new BoardView(b3, host, o) : new Board2D(host, o));
 async function animate(wrap, chess, mv) {
   if (!has3d() || !b3.container || !wrap.contains(b3.container)) return;
   try { await b3.animateHand(mv, { speed: settings.speed * 1.5 }); await sleep(100); } catch (e) { console.warn(e); }
@@ -418,8 +428,9 @@ function home() {
       <button class="card" data-a="multi"><span>🎮</span><b>Multiplayer</b><i>Mit Freunden spielen</i></button>
       <button class="card" data-a="set"><span>⚙</span><b>Einstellungen</b><i>3D, Hilfen</i></button>
       <button class="card" data-a="reload" style="font-size:12px;opacity:0.6;"><span>🔄</span><b>Neu laden</b><i>Wenn etwas nicht stimmt</i></button>
-    </div></div>`);
-  el.onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; if (a === 'play') playSetup(); else if (a === 'learn') learnHome(); else if (a === 'train') trainHome(); else if (a === 'set') settingsScreen(); else if (a === 'multi') setupMultiplayer(); else if (a === 'reload') window.location.reload(); else if (a === 'elo') { const m = myElo(), lv = BOT.reduce((bi, x, i) => Math.abs(x.elo - m) < Math.abs(BOT[bi].elo - m) ? i : bi, 0); modal(`<h3>Deine Spielstärke: ≈ ${m} Elo</h3><p>${eloNote()}</p><p>Passende Computerstufe: <b>${BOT[lv].name}</b>.</p><p><small>Gewertet werden Partien gegen den Computer ohne Zurück und Tipp. Die Zahl ist eine Schätzung, kein offizielles Rating.</small></p>`, [['OK', 0, 'pri']]); } else if (a === 'resume') gameScreen(saved); else if (a === 'ana') analysisScreen(last); };
+    </div>
+    <button class="themebtn" data-a="theme">${settings.dark ? ICON_SUN + '<span>Heller Modus</span>' : ICON_MOON + '<span>Dunkler Modus</span>'}</button></div>`);
+  el.onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a; if (a === 'theme') { settings.dark = !settings.dark; saveSettings(); applyTheme(); home(); } else if (a === 'play') playSetup(); else if (a === 'learn') learnHome(); else if (a === 'train') trainHome(); else if (a === 'set') settingsScreen(); else if (a === 'multi') setupMultiplayer(); else if (a === 'reload') window.location.reload(); else if (a === 'elo') { const m = myElo(), lv = BOT.reduce((bi, x, i) => Math.abs(x.elo - m) < Math.abs(BOT[bi].elo - m) ? i : bi, 0); modal(`<h3>Deine Spielstärke: ≈ ${m} Elo</h3><p>${eloNote()}</p><p>Passende Computerstufe: <b>${BOT[lv].name}</b>.</p><p><small>Gewertet werden Partien gegen den Computer ohne Zurück und Tipp. Die Zahl ist eine Schätzung, kein offizielles Rating.</small></p>`, [['OK', 0, 'pri']]); } else if (a === 'resume') gameScreen(saved); else if (a === 'ana') analysisScreen(last); };
   show(el);
 }
 
@@ -1093,11 +1104,12 @@ function settingsScreen() {
     <div class="opt"><label>Tempo der Animation</label><div class="seg" data-k="speed"><button data-v="1">Normal</button><button data-v="1.6">Schnell</button><button data-v="2.4">Sehr schnell</button></div></div>
     <div class="opt tg" data-k="sound"><label>Klicktöne</label><button class="sw"></button></div>
     <div class="opt tg" data-k="dots"><label>Mögliche Züge anzeigen</label><button class="sw"></button></div>
-    <div class=”opt tg” data-k=”coach”><label>🎓 Lehrer-Kommentare in Partien</label><button class=”sw”></button></div>
-    <div class=”opt tg” data-k=”flip2p”><label>Brett im 2-Spieler-Modus drehen</label><button class=”sw”></button></div>
-    <div class=”opt”><label>Auf dem Home-Bildschirm</label><small>iPhone/iPad: In Safari auf „Teilen” tippen, dann „Zum Home-Bildschirm”. Dann startet die App im Vollbild.</small></div>
-    <button class=”btn wide” data-a=”reset”>Lernfortschritt zurücksetzen</button>
-    <button class=”btn wide” data-a=”reload” style=”margin-top:16px;”>🔄 App neu laden</button></div></div>`);
+    <div class="opt tg" data-k="coach"><label>🎓 Lehrer-Kommentare in Partien</label><button class="sw"></button></div>
+    <div class="opt tg" data-k="flip2p"><label>Brett im 2-Spieler-Modus drehen</label><button class="sw"></button></div>
+    <div class="opt tg" data-k="dark"><label>🌙 Dunkler Modus</label><button class="sw"></button></div>
+    <div class="opt"><label>Auf dem Home-Bildschirm</label><small>iPhone/iPad: In Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Dann startet die App im Vollbild.</small></div>
+    <button class="btn wide" data-a="reset">Lernfortschritt zurücksetzen</button>
+    <button class="btn wide" data-a="reload" style="margin-top:16px;">🔄 App neu laden</button></div></div>`);
   const sync = () => {
     $$('[data-k=speed] button', el).forEach((b) => b.classList.toggle('on', +b.dataset.v === settings.speed));
     $$('.tg', el).forEach((t) => $('.sw', t).classList.toggle('on', !!settings[t.dataset.k]));
@@ -1109,7 +1121,7 @@ function settingsScreen() {
     else if (b.classList.contains('sw')) { const k = p.dataset.k; settings[k] = !settings[k]; }
     else if (b.dataset.a === 'reset') { if (await modal('<h3>Fortschritt löschen?</h3><p>Alle abgeschlossenen Lektionen und gelösten Aufgaben werden zurückgesetzt.</p>', [['Abbrechen', 0], ['Löschen', 1, 'pri']])) { progress.done = {}; progress.puz = { m1: 0, m2: 0, win: 0 }; saveProgress(); toast('Zurückgesetzt'); } return; }
     else if (b.dataset.a === 'reload') { window.location.reload(); return; }
-    saveSettings(); sync();
+    saveSettings(); sync(); applyTheme();
   };
   show(el); sync();
 }
