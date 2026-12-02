@@ -587,7 +587,6 @@ function gameScreen(cfg) {
       if (!alive || over || busy || mpBusy) return;
       mpBusy = true;
       try {
-        apiMarkSeen();
         const r = await apiGetGameState(cfg.gameId);
         if (!alive || over || busy || r.error) return;
         const g = r.game; oppElo = (human === 'w' ? g.blackElo : g.whiteElo) || 1200;

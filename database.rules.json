@@ -1,0 +1,64 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "players": {
+      ".read": true,
+      "$uid": {
+        ".write": true,
+        ".validate": "$uid.matches(/^u_[a-z0-9_]{1,200}$/) && newData.hasChildren(['nickname', 'elo', 'lastSeen'])",
+        "nickname": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
+        "elo": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3000" },
+        "lastSeen": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "challenges": {
+      ".read": true,
+      "$id": {
+        ".write": true,
+        ".validate": "newData.hasChildren(['from', 'to', 'status', 'createdAt'])",
+        "from": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        "to": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        "fromNickname": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "toNickname": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "status": { ".validate": "newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'declined'" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "gameId": { ".validate": "newData.isString() && newData.val().length <= 40" },
+        "seen": { ".validate": "newData.isBoolean()" },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "games": {
+      ".read": true,
+      "$id": {
+        ".write": "!data.exists() && newData.exists()",
+        ".validate": "newData.hasChildren(['white', 'black', 'createdAt'])",
+        "white": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        "black": { ".validate": "newData.isString() && newData.val().length <= 210" },
+        "whiteName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "blackName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "whiteElo": { ".validate": "newData.isNumber()" },
+        "blackElo": { ".validate": "newData.isNumber()" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "moves": {
+          "$i": {
+            ".write": "!data.exists() && newData.exists()",
+            ".validate": "$i.matches(/^[0-9]{1,3}$/) && newData.isString() && newData.val().matches(/^[a-h][1-8][a-h][1-8][qrbn]?$/)"
+          }
+        },
+        "result": {
+          ".write": "!data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['winner'])",
+          "winner": { ".validate": "newData.val() === 'w' || newData.val() === 'b' || newData.val() === 'draw'" },
+          "reason": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
