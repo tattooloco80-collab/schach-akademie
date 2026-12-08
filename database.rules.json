@@ -16,6 +16,8 @@
         "nickname": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30" },
         "elo": { ".validate": "newData.isNumber() && newData.val() >= 100 && newData.val() <= 3000" },
         "lastSeen": { ".validate": "newData.isNumber()" },
+        "games": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 === 0" },
+        "placedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
         "$other": { ".validate": false }
       }
     },

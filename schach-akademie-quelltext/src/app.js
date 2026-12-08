@@ -7,7 +7,7 @@ import { Board2D } from './board2d.js';
 import { BoardView } from './boardview.js';
 import KNIGHT from './knight.svg';
 import { store, deSan, GLYPH, moveSpoken, tick, listenOnce, parseVoiceMove, getSample, getDictation, addDebugLog, getDebugLogs } from './util.js';
-import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiUpdateElo, getCurrentUser, apiEnsurePush, pushAvailable, apiWithdrawChallenge } from './api-client.js';
+import { apiLogin, apiResume, hasSession, usesEmulator, apiLogout, apiRename, apiLobbyState, apiMarkSeen, apiSendChallenge, apiAcceptChallenge, apiDeclineChallenge, apiGetGameState, apiSendMove, apiEndGame, apiRateGame, apiPlace, PROVISIONAL_GAMES, sessionUid, getCurrentUser, apiEnsurePush, pushAvailable, apiWithdrawChallenge } from './api-client.js';
 
 /* global __WORKER_SRC__ */
 const app = document.getElementById('app');
@@ -166,6 +166,30 @@ async function openTutor(getCtx, intro = 'Frag mich etwas zur Stellung oder zur 
 // Nur freigegebene Konten (allowed/<uid> in der Datenbank) kommen in die Lobby.
 const mpUser = () => store.get('multiplayerUser', null);
 
+/* ───── Familien-Elo: Einstufung über Partien gegen den Computer ─────
+   Wer noch nicht eingestuft ist, spielt PLACE_N gewertete Partien gegen den Computer (ohne Zurück/Tipp).
+   Start-Elo = Leistungszahl dieser Partien. Als Anker zählen zwei gedachte Remis gegen 800 dazu,
+   damit z. B. lauter Niederlagen gegen eine sehr starke Stufe keine viel zu hohe Zahl ergeben. */
+const PLACE_N = 5, PLACE_ANCHOR = 800;
+const isPlaced = () => { const u = getCurrentUser() || mpUser(); return !!(u && u.placedAt); };
+function placeState() { const uid = sessionUid(); if (!uid) return null; const s = store.get('place', null); return s && s.uid === uid ? s : { uid, g: [] }; }
+function placementElo(g) {
+  const all = [...g, { o: PLACE_ANCHOR, s: 0.5 }, { o: PLACE_ANCHOR, s: 0.5 }], target = all.reduce((a, x) => a + x.s, 0);
+  let lo = 100, hi = 3000;
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2, e = all.reduce((a, x) => a + 1 / (1 + Math.pow(10, (x.o - mid) / 400)), 0); if (e < target) lo = mid; else hi = mid; }
+  return Math.round((lo + hi) / 2);
+}
+const placeLevel = (g) => { const r = placementElo(g); return BOT.reduce((bi, x, i) => Math.abs(x.elo - r) < Math.abs(BOT[bi].elo - r) ? i : bi, 0); };
+const eloText = (u) => !u.placedAt ? 'noch nicht eingestuft' : u.elo + ' Elo' + ((u.games || 0) < PROVISIONAL_GAMES ? ', vorläufig' : '');
+// Einstufung speichern, sobald genug Partien gespielt sind. Gibt einen Satz für den Nutzer zurück (oder '').
+async function finishPlacement() {
+  const ps = placeState(); if (!ps || ps.g.length < PLACE_N) return '';
+  const r = await apiPlace(placementElo(ps.g));
+  if (r.error) return ' Einstufung fertig – sie wird gespeichert, sobald du wieder online bist (Familien-Lobby öffnen).';
+  store.del('place'); store.set('multiplayerUser', { ...(mpUser() || {}), ...r.user });
+  return r.already ? '' : ` Einstufung fertig: Deine Familien-Elo startet bei ${r.user.elo} (vorläufig).`;
+}
+
 /* ───── Benachrichtigung bei Herausforderungen ─────
    Kostenlos und ohne Server: Solange die App offen ist (egal auf welcher Seite), fragt sie alle 10 s nach,
    im Hintergrund höchstens alle 30 s. Bei ganz geschlossener App hilft nur der Push-Server (push-server/, Cloudflare),
@@ -287,7 +311,8 @@ function multiplayerLobby() {
   let timer = null, alive = true, entering = false, polling = false, sig = '';
 
   const el = h(`<div class="screen setup"><header><button class="back">←</button><h2>🎮 Multiplayer</h2><button class="btn mini" data-a="profile">👤</button></header><div class="pad">
-    <div class="opt" style="display:flex;justify-content:space-between;align-items:center;"><div><b>Du: ${esc(user.nickname)}</b><p>Elo: ${user.elo}</p></div><button class="btn" data-a="rename" style="margin-left:12px;">✏️ Ändern</button></div>
+    <div class="opt" style="display:flex;justify-content:space-between;align-items:center;"><div><b>Du: ${esc(user.nickname)}</b><p class="myelo">Elo: ${eloText(user)}</p></div><button class="btn" data-a="rename" style="margin-left:12px;">✏️ Ändern</button></div>
+    <div class="opt place" hidden><b>📊 Einstufung</b><p class="ptxt" style="margin:4px 0 8px;"></p><button class="btn pri wide" data-a="place">Einstufungspartie starten</button></div>
     <div class="opt notify" hidden><b>🔔 Benachrichtigungen</b><p style="margin:4px 0 8px;">${pushAvailable() ? 'Meldung aufs Handy, wenn dich jemand herausfordert – auch wenn die App geschlossen ist.' : 'Meldung, wenn dich jemand herausfordert, während die App im Hintergrund offen ist.'}</p><button class="btn wide" data-a="notify">Erlauben</button></div>
     <div class="opt resume" hidden><b>Laufende Partie</b><button class="btn pri wide" data-a="resume" style="margin-top:8px;"></button></div>
     <div class="opt"><b class="pcount">Online</b></div>
@@ -311,7 +336,7 @@ function multiplayerLobby() {
       const note = out ? 'herausgefordert – wartet auf Antwort' : p.online ? '' : 'nicht online – bekommt eine Handy-Meldung';
       return `
       <div style="padding:8px;border-bottom:1px solid #333;display:flex;justify-content:space-between;align-items:center;">
-        <span>${p.online ? '🟢' : '⚪'} ${esc(p.nickname)} (${p.elo} Elo)${note ? `<br><small style="color:#999;">${note}</small>` : ''}</span>
+        <span>${p.online ? '🟢' : '⚪'} ${esc(p.nickname)} (${eloText(p)})${note ? `<br><small style="color:#999;">${note}</small>` : ''}</span>
         ${out ? `<button class="btn" data-cid="${esc(out.id)}" data-pname="${esc(p.nickname)}" data-a="withdraw">Zurückziehen</button>`
           : `<button class="btn" data-pid="${esc(p.uid)}" data-pname="${esc(p.nickname)}" data-on="${p.online ? 1 : 0}" data-a="challenge">Fordern</button>`}
       </div>`;
@@ -347,6 +372,20 @@ function multiplayerLobby() {
     gameScreen({ mode: 'multiplayer', gameId: saved.gameId, human: saved.human, opponent: saved.opponent, moves: r.game.moves });
   }
 
+  // Einstufung: Fortschritt zeigen; ist sie fertig, aber noch nicht gespeichert (z. B. offline), jetzt speichern.
+  async function showPlacement() {
+    const box = $('.place', el);
+    if (user.placedAt) { box.hidden = true; return; }
+    const ps = placeState(), n = ps ? ps.g.length : 0;
+    if (n >= PLACE_N) {
+      const msg = await finishPlacement(); if (!alive) return;
+      const u = getCurrentUser();
+      if (u && u.placedAt) { box.hidden = true; $('.myelo', el).textContent = 'Elo: ' + eloText(u); if (msg) toast('📊' + msg, 5000); return; }
+    }
+    $('.ptxt', box).textContent = `Damit deine Familien-Elo zu deinem Können passt: Spiele ${PLACE_N} Partien gegen den Computer, ohne „Zurück“ und „Tipp“. Geschafft: ${Math.min(n, PLACE_N)} von ${PLACE_N}. Empfohlene Stufe: ${BOT[placeLevel(ps ? ps.g : [])].name}. Bis dahin werden deine Familien-Partien nicht gewertet.`;
+    box.hidden = false;
+  }
+
   let lastHidden = 0;
   async function refresh() {
     if (!alive || entering || polling) return;
@@ -364,6 +403,11 @@ function multiplayerLobby() {
       return gameScreen({ mode: 'multiplayer', gameId: st.started.gameId, human: 'w', opponent: st.started.opponent });
     }
     draw(st);
+    if (st.user) {
+      store.set('multiplayerUser', st.user);
+      $('.myelo', el).textContent = 'Elo: ' + eloText(st.user);
+      if (st.user.placedAt) $('.place', el).hidden = true;
+    }
   }
 
   el.onclick = async (e) => {
@@ -374,6 +418,7 @@ function multiplayerLobby() {
     if (a === 'profile') return showProfile();
     if (a === 'rename') return changeNickname();
     if (a === 'resume') return resume();
+    if (a === 'place') { const ps = placeState(); return playSetup({ mode: 'bot', level: placeLevel(ps ? ps.g : []) }); }
     if (a === 'notify') {
       const p = await Notification.requestPermission().catch(() => 'denied');
       $('.notify', el).hidden = true;
@@ -409,6 +454,7 @@ function multiplayerLobby() {
   if (canNotify() && Notification.permission === 'default') $('.notify', el).hidden = false;
   apiEnsurePush(); // Gerät für echte Push-Nachrichten anmelden (nur mit Erlaubnis, sonst passiert nichts)
   checkResume();
+  showPlacement();
   refresh();
   timer = setInterval(refresh, 2000);
 }
@@ -469,7 +515,7 @@ function showProfile() {
     <div class="opt" style="text-align:center;padding:20px;">
       <p style="font-size:0.9em;color:#999;margin-bottom:8px;">Dein angezeigter Name:</p>
       <p style="font-size:1.5em;font-weight:bold;margin:16px 0;">${esc(u.nickname)}</p>
-      <p style="color:#999;">Elo: ${u.elo}</p>
+      <p style="color:#999;">Elo: ${eloText(u)}</p>
       ${u.email ? `<p style="color:#999;font-size:.85em;margin-top:8px;">Konto: ${esc(u.email)}</p>` : ''}
     </div>
     <button class="btn pri wide" data-a="change" style="margin-bottom:12px;">✏️ Ändern</button>
@@ -636,15 +682,25 @@ function gameScreen(cfg) {
       ratedGames[cfg.gameId] = Date.now(); store.set('mpRated', ratedGames);
       if (store.get('mpGame', null)?.gameId === cfg.gameId) store.del('mpGame');
       if (!already && chess.history().length >= 2 && sc != null) {
-        const nw = await apiUpdateElo(oppElo, sc);
-        if (nw) { text += ` Deine Elo: ${nw}.`; store.set('multiplayerUser', { ...mpUser(), elo: nw }); }
+        const r = await apiRateGame(cfg.gameId, sc);
+        if (r && r.rated) { text += ` Deine Elo: ${r.elo} (${r.diff >= 0 ? '+' : ''}${r.diff})${r.games < PROVISIONAL_GAMES ? ', vorläufig' : ''}.`; store.set('multiplayerUser', { ...mpUser(), ...getCurrentUser() }); }
+        else if (r && r.why === 'self') text += ' Nicht gewertet: Du bist noch nicht eingestuft (siehe Familien-Lobby).';
+        else if (r && r.why === 'opp') text += ` Nicht gewertet: ${cfg.opponent} ist noch nicht eingestuft.`;
       }
     }
     if (cfg.mode === 'bot' && !rated && !cfg.fen && chess.history().length >= 4) {
       rated = true; const gr = gameResult(chess); let sc = null;
       if (gr.over) sc = gr.winner ? (gr.winner === human ? 1 : 0) : 0.5; else if (text.startsWith('Aufgegeben')) sc = 0; else if (/keine Zeit/.test(text)) sc = text.includes((human === 'w' ? 'Weiß' : 'Schwarz') + ' gewinnt') ? 1 : 0;
       if (helped) text += ' Hilfen (Zurück/Tipp) genutzt: nicht für deine Spielstärke gewertet.';
-      else if (sc != null) { const old = myElo(), nw = (rate(BOT[cfg.level].elo, sc), myElo()); text += ` Deine geschätzte Spielstärke: ${nw} (${nw >= old ? '+' : ''}${nw - old}).`; }
+      else if (sc != null) {
+        const old = myElo(), nw = (rate(BOT[cfg.level].elo, sc), myElo()); text += ` Deine geschätzte Spielstärke: ${nw} (${nw >= old ? '+' : ''}${nw - old}).`;
+        // Einstufung für die Familien-Elo (nur angemeldet und noch nicht eingestuft)
+        const ps = !isPlaced() && placeState();
+        if (ps && ps.g.length < PLACE_N) {
+          ps.g.push({ o: BOT[cfg.level].elo, s: sc }); store.set('place', ps);
+          text += ps.g.length < PLACE_N ? ` Einstufung: ${ps.g.length} von ${PLACE_N} Partien.` : await finishPlacement();
+        }
+      }
     }
     if (shakeEnd && alive) await handshake('Gut gespielt!');
     const can = chess.history().length >= 2;

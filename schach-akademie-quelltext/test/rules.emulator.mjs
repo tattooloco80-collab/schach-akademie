@@ -103,6 +103,18 @@ console.log('\n— Elo —');
 await expect('Ben schreibt eigene Elo', 'erlaubt', ben, 'PUT', `players/${ben.uid}/elo`, 1216);
 await expect('Ben schreibt Elo außerhalb 100–3000', 'verboten', ben, 'PUT', `players/${ben.uid}/elo`, 5000);
 
+console.log('\n— Einstufung und Partienzähler —');
+await expect('Ben speichert Einstufung (Server-Zeit)', 'erlaubt', ben, 'PATCH', `players/${ben.uid}`, { elo: 950, games: 0, placedAt: { '.sv': 'timestamp' } });
+await expect('Ben: Elo + Zähler nach Partie', 'erlaubt', ben, 'PATCH', `players/${ben.uid}`, { elo: 970, games: 1 });
+await expect('Ben: Einstufungszeit in der Zukunft', 'verboten', ben, 'PUT', `players/${ben.uid}/placedAt`, Date.now() + 86400000);
+await expect('Ben: Einstufungszeit als Text', 'verboten', ben, 'PUT', `players/${ben.uid}/placedAt`, 'gestern');
+await expect('Ben: negativer Zähler', 'verboten', ben, 'PUT', `players/${ben.uid}/games`, -1);
+await expect('Ben: Zähler mit Komma', 'verboten', ben, 'PUT', `players/${ben.uid}/games`, 1.5);
+await expect('Ben ändert Carinas Einstufung', 'verboten', ben, 'PATCH', `players/${carina.uid}`, { placedAt: { '.sv': 'timestamp' } });
+await expect('Ben ändert Carinas Zähler', 'verboten', ben, 'PUT', `players/${carina.uid}/games`, 99);
+await expect('fremdes Konto speichert Einstufung', 'verboten', fremd, 'PATCH', `players/${fremd.uid}`, { nickname: 'F', elo: 900, lastSeen: now, games: 0, placedAt: now });
+await expect('Ben: weiteres unbekanntes Feld', 'verboten', ben, 'PUT', `players/${ben.uid}/titel`, 'GM');
+
 console.log('\n— Push-Anmeldungen —');
 const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'BPk', auth: 'xyz', updatedAt: now };
 await expect('Ben speichert eigenes Gerät', 'erlaubt', ben, 'PUT', `push/${ben.uid}/geraet0001`, sub);

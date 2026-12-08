@@ -82,6 +82,11 @@ async function db(method, path, body) {
 
 const fail = (e, fallback) => ({ error: e && e.status === 403 ? 'Dieses Konto ist nicht für die Familien-Lobby freigegeben.' : e && e.status === 401 ? e.message : fallback, status: e && e.status });
 
+// Elo-Angaben eines Spielers. placedAt fehlt = noch nicht eingestuft (die alte Start-Elo 1200 zählt dann nicht).
+const ratingInfo = (p) => ({ elo: (p && p.elo) || 1200, placedAt: (p && p.placedAt) || 0, games: (p && p.games) || 0 });
+export const PROVISIONAL_GAMES = 10;
+export const sessionUid = () => (session ? session.uid : null);
+
 // Nur für die App-Logik: Nutzer, der in der Lobby erscheint.
 async function loadProfile() {
   const uid = session.uid;
@@ -92,7 +97,7 @@ async function loadProfile() {
     p = { nickname: nick, elo: 1200, lastSeen: Date.now() };
     await db('PUT', `players/${uid}`, p);
   }
-  currentUser = { uid, nickname: p.nickname, elo: p.elo || 1200, email: session.email };
+  currentUser = { uid, nickname: p.nickname, ...ratingInfo(p), email: session.email };
   return currentUser;
 }
 
@@ -167,7 +172,7 @@ export async function apiLobbyState() {
     // ohne Push-Server nur, wer gerade online ist.
     const list = Object.entries(players || {})
       .filter(([uid, p]) => uid !== me.uid && p && (PUSH_URL || now - (p.lastSeen || 0) < ONLINE_MS))
-      .map(([uid, p]) => ({ uid, nickname: p.nickname, elo: p.elo || 1200, online: now - (p.lastSeen || 0) < ONLINE_MS }))
+      .map(([uid, p]) => ({ uid, nickname: p.nickname, ...ratingInfo(p), online: now - (p.lastSeen || 0) < ONLINE_MS }))
       .sort((a, b) => (b.online - a.online) || String(a.nickname).localeCompare(String(b.nickname)));
     const incoming = [], outgoing = []; let started = null;
     for (const [id, c] of Object.entries(challenges || {})) {
@@ -178,7 +183,7 @@ export async function apiLobbyState() {
       if (c.from === me.uid && c.status === 'accepted' && c.gameId && !c.seen && age < 6 * CHALLENGE_MS && !started) started = { id, gameId: c.gameId, opponent: c.toNickname };
       if (age > 3600000 && (c.from === me.uid || c.to === me.uid)) db('DELETE', `challenges/${id}`).catch(() => {});
     }
-    if (players && players[me.uid]) currentUser = { ...me, nickname: players[me.uid].nickname, elo: players[me.uid].elo || me.elo };
+    if (players && players[me.uid]) currentUser = { ...me, nickname: players[me.uid].nickname, ...ratingInfo(players[me.uid]) };
     return { players: list, challenges: incoming, outgoing, started, user: currentUser };
   } catch (e) { return fail(e, 'Keine Verbindung'); }
 }
@@ -208,11 +213,11 @@ export async function apiAcceptChallenge(challengeId) {
     const c = await db('GET', `challenges/${challengeId}`);
     if (!c) return { error: 'Die Herausforderung wurde zurückgezogen' };
     if (c.status !== 'pending') return { error: 'Herausforderung nicht mehr verfügbar' };
-    const opp = await db('GET', `players/${c.from}`);
+    const [opp, mine] = await Promise.all([db('GET', `players/${c.from}`), db('GET', `players/${me.uid}`)]);
     const oppElo = (opp && opp.elo) || 1200;
     const g = await db('POST', 'games', {
       white: c.from, whiteName: c.fromNickname, whiteElo: oppElo,
-      black: me.uid, blackName: me.nickname, blackElo: me.elo,
+      black: me.uid, blackName: me.nickname, blackElo: (mine && mine.elo) || me.elo,
       createdAt: Date.now(), ply: 0, challengeId,
     });
     await db('PATCH', `challenges/${challengeId}`, { gameId: g.name, status: 'accepted' });
@@ -273,17 +278,41 @@ export async function apiEndGame(gameId, result) {
   } catch (e) { return fail(e, 'Fehler'); }
 }
 
-export async function apiUpdateElo(oppElo, score) {
+// Familien-Partie werten. Nur wenn beide Spieler schon vor Partiebeginn eingestuft waren.
+// Vorläufige Phase (erste PROVISIONAL_GAMES Partien): K = 40, danach K = 20 (wie bei der FIDE).
+export async function apiRateGame(gameId, score) {
   const me = currentUser;
   if (!me) return null;
   try {
-    const mine = (await db('GET', `players/${me.uid}/elo`)) || me.elo || 1200;
-    const exp = 1 / (1 + Math.pow(10, ((oppElo || 1200) - mine) / 400));
-    const nw = Math.min(3000, Math.max(100, Math.round(mine + 32 * (score - exp))));
-    await db('PUT', `players/${me.uid}/elo`, nw);
-    currentUser = { ...currentUser, elo: nw };
-    return nw;
+    const g = await db('GET', `games/${gameId}`);
+    if (!g) return null;
+    const meWhite = g.white === me.uid, oppUid = meWhite ? g.black : g.white;
+    const [mine, opp] = await Promise.all([db('GET', `players/${me.uid}`), db('GET', `players/${oppUid}`)]);
+    const m = ratingInfo(mine), o = ratingInfo(opp);
+    if (!m.placedAt || m.placedAt > g.createdAt) return { rated: false, why: 'self' };
+    if (!o.placedAt || o.placedAt > g.createdAt) return { rated: false, why: 'opp' };
+    const oppElo = (meWhite ? g.blackElo : g.whiteElo) || o.elo;
+    const K = m.games < PROVISIONAL_GAMES ? 40 : 20;
+    const exp = 1 / (1 + Math.pow(10, (oppElo - m.elo) / 400));
+    const nw = Math.min(3000, Math.max(100, Math.round(m.elo + K * (score - exp))));
+    await db('PATCH', `players/${me.uid}`, { elo: nw, games: m.games + 1 });
+    currentUser = { ...currentUser, elo: nw, games: m.games + 1, placedAt: m.placedAt };
+    return { rated: true, elo: nw, diff: nw - m.elo, games: m.games + 1 };
   } catch (e) { return null; }
+}
+
+// Einstufung abschließen: Start-Elo setzen, Partienzähler auf 0. Nur einmal (wer schon eingestuft ist, bleibt).
+export async function apiPlace(elo) {
+  if (!currentUser) { const r = await apiResume(); if (!r.user) return { error: r.error || 'Nicht angemeldet' }; }
+  try {
+    const path = `players/${currentUser.uid}`;
+    const p = await db('GET', path);
+    if (p && p.placedAt) { currentUser = { ...currentUser, ...ratingInfo(p) }; return { already: true, user: currentUser }; }
+    const val = Math.min(3000, Math.max(100, Math.round(elo)));
+    await db('PATCH', path, { elo: val, games: 0, placedAt: { '.sv': 'timestamp' } });
+    currentUser = { ...currentUser, ...ratingInfo(await db('GET', path)) };
+    return { success: true, user: currentUser };
+  } catch (e) { return fail(e, 'Speichern fehlgeschlagen'); }
 }
 
 export const getCurrentUser = () => currentUser;
