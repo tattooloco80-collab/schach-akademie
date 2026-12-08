@@ -619,16 +619,20 @@ const fmtClock = (ms) => { const t = Math.ceil(Math.max(0, ms) / 1000); return M
 /* Händeschütteln zu Beginn und am Ende einer Online-Partie (nur Anzeige, keine Daten).
    Etwa 2 Sekunden, Antippen schließt sofort. */
 const shookStart = new Set();
-function handshake(text) {
+// Händeschütteln: Mit 3D-Brett schütteln sich die Hände der beiden Spieler über dem Brett,
+// sonst erscheint ein großes 🤝. Antippen beendet es sofort.
+function handshake(text, wrap) {
+  const onBoard = !!(wrap && has3d() && b3.container && wrap.contains(b3.container));
   return new Promise((done) => {
-    const o = h(`<div class="shake" role="status"><div class="hand">🤝</div><div class="txt">${esc(text)}</div></div>`);
+    const o = h(`<div class="shake${onBoard ? ' onboard' : ''}" role="status">${onBoard ? '' : '<div class="hand">🤝</div>'}<div class="txt">${esc(text)}</div></div>`);
     let closed = false;
-    const close = () => { if (closed) return; closed = true; o.remove(); done(); };
+    const close = () => { if (closed) return; closed = true; o.remove(); if (onBoard) b3.skip(); done(); };
     o.onclick = close;
     document.body.appendChild(o);
-    if (settings.sound) [350, 850, 1350].forEach((t) => setTimeout(() => { if (!closed) tick('move'); }, t));
-    try { if (navigator.vibrate) navigator.vibrate([60, 440, 60, 440, 60]); } catch (e) {}
-    setTimeout(close, 2300);
+    const beats = onBoard ? [870, 1200, 1530] : [350, 850, 1350];
+    if (settings.sound) beats.forEach((t) => setTimeout(() => { if (!closed) tick('move'); }, t));
+    try { if (navigator.vibrate) navigator.vibrate(onBoard ? [0, 870, 60, 270, 60, 270, 60] : [60, 440, 60, 440, 60]); } catch (e) {}
+    if (onBoard) b3.handshake().then(() => setTimeout(close, 200), close); else setTimeout(close, 2300);
   });
 }
 
@@ -702,7 +706,7 @@ function gameScreen(cfg) {
         }
       }
     }
-    if (shakeEnd && alive) await handshake('Gut gespielt!');
+    if (shakeEnd && alive) await handshake('Gut gespielt!', wrap);
     const can = chess.history().length >= 2;
     const v = await modal(`<h3>Partie beendet</h3><p>${esc(text)}</p>`, [['Neue Partie', 'new', 'pri'], ...(can ? [['📊 Analyse', 'ana']] : []), ['Brett ansehen', 'stay'], ['Startseite', 'home']]);
     if (v === 'new') { if (mp) multiplayerLobby(); else playSetup({ mode: cfg.mode, level: cfg.level }); } else if (v === 'home') home(); else if (v === 'ana') analysisScreen({ fen: cfg.fen, moves: hist(), human, mode: cfg.mode });
@@ -825,7 +829,7 @@ function gameScreen(cfg) {
   if (!over && !gameResult(chess).over && !chess.history().length && !(mp && shookStart.has(cfg.gameId))) {
     if (mp) shookStart.add(cfg.gameId);
     paused = true;
-    greeting = handshake('Viel Glück!').then(() => { paused = false; lastT = Date.now(); });
+    greeting = handshake('Viel Glück!', wrap).then(() => { paused = false; lastT = Date.now(); });
   }
   if (mp && !over && gameResult(chess).over) endDialog(gameResult(chess).text);
   else if (over || gameResult(chess).over) { over = true; draw(); }

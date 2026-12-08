@@ -230,18 +230,45 @@ export class Board3D {
   }
   // Ablage für geschlagene Figuren: Weiß unten (Weiß-Seite), Schwarz oben, je eine Reihe entlang des Rahmens.
   traySlot(col, k) { return col === 'w' ? { x: -3.85 + k * .48, z: 4.76 } : { x: 3.85 - k * .48, z: -4.76 }; }
-  _buildHand() {
+  _buildHand() { this.hand = this._makeHand(); }
+  // Händeschütteln: Die Hände beider Spieler kommen von ihren Seiten, greifen in der Brettmitte ineinander,
+  // schütteln dreimal und ziehen sich zurück. Gleiche Hand-Fotos wie beim Ziehen der Figuren.
+  async handshake() {
+    if (!this.ok) return;
+    this.slow = 1; this._skip = false;
+    const hs = [[1, this._makeHand(0)], [-1, this._makeHand(3)]];
+    const X = .42, Y = 1.9, Z = 1.25, at = (side) => ({ x: side * X, z: -side * Z });
+    for (const [side, g] of hs) { g.rotation.y = side === 1 ? 0 : Math.PI; g.position.set(side * (X + .5), 2.6, side * 7.5); this.root.add(g); }
+    const move = (dur, fn) => this._tween(dur, (e) => hs.forEach(([side, g]) => fn(side, g, e)), easeInOut);
+    const p0 = hs.map(([, g]) => g.position.clone());
+    // heranführen
+    await move(.6, (side, g, e) => { const t = at(side), a = p0[side === 1 ? 0 : 1]; g.position.set(lerp(a.x, t.x + side * .25, e), lerp(a.y, Y + .5, e), lerp(a.z, t.z, e)); });
+    // zugreifen
+    await move(.16, (side, g, e) => { const t = at(side); g.position.set(lerp(t.x + side * .25, t.x, e), lerp(Y + .5, Y, e), t.z); });
+    // dreimal schütteln (auf und ab = näher zur Kamera und zurück, dazu leicht vor und zurück)
+    await this._tween(1.0, (e) => {
+      const s = Math.sin(e * Math.PI * 6), fade = Math.sin(e * Math.PI);
+      hs.forEach(([side, g]) => { const t = at(side); g.position.set(t.x, Y + s * .45 * fade, t.z + s * .18 * fade); g.rotation.z = s * .05 * fade; });
+    }, lin);
+    // loslassen und zurück
+    await move(.14, (side, g, e) => { const t = at(side); g.position.set(lerp(t.x, t.x + side * .25, e), lerp(Y, Y + .4, e), t.z); g.rotation.z = 0; });
+    const p1 = hs.map(([, g]) => g.position.clone());
+    await move(.45, (side, g, e) => { const a = p1[side === 1 ? 0 : 1], b = p0[side === 1 ? 0 : 1]; g.position.set(lerp(a.x, b.x, e), lerp(a.y, b.y, e), lerp(a.z, b.z, e)); });
+    for (const [, g] of hs) this.root.remove(g);
+    this._kick();
+  }
+  _makeHand(layer = 0) {
     // Foto einer echten Hand (Rückansicht, weißer Hemdärmel) als flache Textur über dem Brett
     const W = 2.8, k = W / 1024, Hh = 1536 * k, g = new Group(), ph = new Group(), loader = new TextureLoader();
     const mk = (u, o) => { const t = loader.load(u, () => this._kick()); t.colorSpace = SRGBColorSpace; return new MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, ...o }); };
     const geo = new PlaneGeometry(W, Hh), extGeo = new PlaneGeometry(402 * k, 12);
     { const q = extGeo.attributes.position; for (let i = 2; i < 4; i++) q.setX(i, q.getX(i) * 1.7); }   // Ärmel weitet sich zur Schulter hin
-    const shadow = new Mesh(geo, mk(handShadowUrl)); shadow.position.set(.22, -.3, 0); shadow.renderOrder = 10;
-    const hand = new Mesh(geo, mk(handUrl)); hand.renderOrder = 12;
-    const ext = new Mesh(extGeo, mk(sleeveUrl)); ext.position.set(((361 + 763) / 2 - 512) * k, -Hh / 2 - 6 + .03, 0); ext.renderOrder = 13;
+    const shadow = new Mesh(geo, mk(handShadowUrl)); shadow.position.set(.22, -.3, 0); shadow.renderOrder = 10 + layer;
+    const hand = new Mesh(geo, mk(handUrl)); hand.renderOrder = 12 + layer;
+    const ext = new Mesh(extGeo, mk(sleeveUrl)); ext.position.set(((361 + 763) / 2 - 512) * k, -Hh / 2 - 6 + .03, 0); ext.renderOrder = 13 + layer;
     ph.add(shadow, ext, hand); ph.rotation.x = -Math.PI / 2;
     ph.position.set(-(500 - 512) * k, 0, (768 + 120) * k);   // Schiebepunkt knapp vor den Fingerspitzen = Ursprung
-    g.add(ph); g.userData = {}; this.hand = g;
+    g.add(ph); g.userData = {}; return g;
   }
   _pinchSet(w) { this.pinchW = w; }
   _pinch(w, dur) { const w0 = this.pinchW; return this._tween(dur, (e) => this._pinchSet(lerp(w0, w, e)), easeInOut); }
