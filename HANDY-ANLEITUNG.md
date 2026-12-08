@@ -86,6 +86,16 @@ Wer herausfordert, bekommt ebenfalls Bescheid, wenn der andere angenommen hat: �
 - **App zu, Anruf, Funkloch?** Öffne die App wieder → **Multiplayer** → in der Lobby auf **Fortsetzen**. Das klappt auf demselben Handy.
 - Der **Zurück-Knopf** gibt die Partie **nicht** auf. Aufgeben geht nur mit der Fahne 🏳.
 
+**Deine Familien-Elo (Wertungszahl):**
+1. Am Anfang steht bei dir „noch nicht eingestuft“.
+2. In der Lobby auf **Einstufungspartie starten** tippen und gegen den Computer spielen.
+   Dabei **nicht** „Zurück“ oder „Tipp“ benutzen, sonst zählt die Partie nicht.
+3. Nach **5 Partien** bekommst du deine Start-Elo.
+4. Ab dann zählt jede Familien-Partie. In den ersten 10 Partien ändert sich die Zahl stärker („vorläufig“), danach ruhiger.
+
+Spielt jemand, der noch nicht eingestuft ist, mit, wird die Partie nicht gewertet.
+Die Zahl ist eine Schätzung für die Familie, keine offizielle Wertung wie im Schachverein.
+
 ---
 
 ## Für Ben: Wo finde ich die Spielernamen?
